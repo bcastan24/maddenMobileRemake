@@ -629,10 +629,10 @@ public struct BinderView: View {
                                     .overlay(RoundedRectangle(cornerRadius: 2).stroke(isSel ? MMTheme.Colors.dangerText : .clear, lineWidth: 2))
                                     .onTapGesture { inspected = inst }
                                     .onLongPressGesture {
-                                        if isSel { selectedIds.remove(inst.id) } else { selectedIds.insert(inst.id) }
+                                        if isSel { _ = selectedIds.remove(inst.id) } else { _ = selectedIds.insert(inst.id) }
                                     }
                                 Button(isSel ? "SELECTED" : "QS \(tpl.quicksellCoins)") {
-                                    if isSel { selectedIds.remove(inst.id) } else { selectedIds.insert(inst.id) }
+                                    if isSel { _ = selectedIds.remove(inst.id) } else { _ = selectedIds.insert(inst.id) }
                                 }
                                 .font(MMTheme.Typography.mono(8.5, weight: .bold))
                                 .foregroundStyle(isSel ? MMTheme.Colors.dangerText : MMTheme.Colors.textMuted)

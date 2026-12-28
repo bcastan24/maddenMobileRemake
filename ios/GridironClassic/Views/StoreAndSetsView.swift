@@ -251,7 +251,7 @@ public struct PackOpeningOverlayView: View {
                             }
                             .onTapGesture {
                                 withAnimation(Animation.easeOut(duration: 0.28)) {
-                                    revealedIndices.insert(idx)
+                                    _ = revealedIndices.insert(idx)
                                 }
                             }
                         }
