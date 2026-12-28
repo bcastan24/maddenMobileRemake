@@ -405,7 +405,7 @@ public struct CardInspectorModal: View {
                 }
                 .rotation3DEffect(.degrees(flipped ? 180 : 0), axis: (x: 0, y: 1, z: 0))
                 .onTapGesture {
-                    withAnimation(.spring(response: 0.45, dampingFraction: 0.78)) {
+                    withAnimation(Animation.easeInOut(duration: 0.32)) {
                         flipped.toggle()
                     }
                 }
@@ -424,7 +424,7 @@ public struct CardInspectorModal: View {
                         }
                         Spacer()
                         Button("FLIP") {
-                            withAnimation(.spring(response: 0.45)) { flipped.toggle() }
+                            withAnimation(Animation.easeInOut(duration: 0.32)) { flipped.toggle() }
                         }
                         .font(MMTheme.Typography.condensed(11, weight: .bold))
                         .foregroundStyle(MMTheme.Colors.accentText)

@@ -783,7 +783,7 @@ public struct LeaguesHubView: View {
                     .multilineTextAlignment(.center)
             }
             .padding(10)
-            .frame(maxWidth: .infinity, height: 146)
+            .frame(maxWidth: .infinity, minHeight: 146, maxHeight: 146)
             .background(MMTheme.Colors.surfaceRaised)
             .overlay(Rectangle().stroke(accent.opacity(0.6), lineWidth: 1.5))
         }

@@ -1,5 +1,6 @@
 import Foundation
 import Combine
+import CoreGraphics
 
 public enum SimPhase: Equatable, Sendable {
     case playbook

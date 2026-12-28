@@ -231,7 +231,7 @@ public struct PackOpeningOverlayView: View {
                     }
                     Spacer()
                     MMButton("REVEAL ALL", variant: .primary) {
-                        withAnimation(.spring(response: 0.35)) {
+                        withAnimation(Animation.easeOut(duration: 0.28)) {
                             revealedIndices = Set(items.indices)
                         }
                     }
@@ -250,7 +250,7 @@ public struct PackOpeningOverlayView: View {
                                 }
                             }
                             .onTapGesture {
-                                withAnimation(.spring(response: 0.4, dampingFraction: 0.72)) {
+                                withAnimation(Animation.easeOut(duration: 0.28)) {
                                     revealedIndices.insert(idx)
                                 }
                             }

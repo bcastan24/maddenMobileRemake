@@ -408,7 +408,11 @@ private struct GameplayActiveView: View {
                 .onEnded { val in
                     guard sim.phase == .liveQB else { return }
                     let dist = hypot(val.translation.width, val.translation.height)
-                    sim.throwPass(toRole: role, isLob: dist < 18, leadOffset: val.translation)
+                    sim.throwPass(
+                        toRole: role,
+                        isLob: dist < 18,
+                        leadOffset: CGPoint(x: val.translation.width, y: val.translation.height)
+                    )
                 }
         )
     }
