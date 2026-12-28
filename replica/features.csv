@@ -1,42 +1,42 @@
 feature,area,priority,original,clone,notes
-Account linking (Guest / Local Profile / OAuth) & UID display,onboarding,must,yes,yes,Guest / Apple ID / Game Center UI & UID persisted locally; Supabase OAuth in /replica-backend
-Onboarding favorite NFL team selection (32 teams) & starter squad,onboarding,must,yes,yes,All 32 NFL teams & 30-slot starter squad seeded
+Account linking (Guest / Local Profile / OAuth) & UID display,onboarding,must,yes,yes,Light-framed SELECT AN ACCOUNT modal & UID persisted in SQLite3
+Onboarding favorite NFL team selection (32 teams) & starter squad,onboarding,must,yes,yes,All 32 NFL teams horizontal tiles + ENTER A NAME + WELCOME PACK + 30-slot starter squad
 Intro tutorial Live Event drill,onboarding,must,yes,yes,Training Camp passing drill in OnboardingFlowView
-Persistent Top Resource HUD (Level XP Stamina Coins Cash Team OVR),navigation,must,yes,yes,Gunmetal landscape top bar with live stamina bar & counters
-Slide-out Hamburger Sidebar Navigation Drawer,navigation,must,yes,yes,220pt left drawer with colored mode stripes & player crest
-News feed & Inbox reward claiming,navigation,should,yes,yes,InboxNewsView with Claim All
-Live Events US/stadium map with timed challenges,live events,must,yes,yes,LiveEventsMapView with US silhouette pins & pre-game modal
-Stamina energy system with regen timer and Cash/Level-up refills,progression,must,yes,yes,Lazy UTC 10-min regen + 99 Cash refill + cap-50 level-up refill
-30-slot Ultimate Team Lineup (12 Offense 14 Defense 4 Special Teams),my team,must,yes,yes,Formation grid for Offense/Defense/Special + Best Lineup optimizer
-Flippable Player Cards with Bronze/Silver/Gold/Elite tiers & 20+ attributes,my team,must,yes,yes,All-era NFL rosters (Current 2025-26 + 2015-16 + Retro Legends + Themed)
+Persistent Top Resource HUD (Level XP Stamina Coins Cash Team OVR),navigation,must,yes,yes,Gunmetal landscape top HUD with 2pt mode-colored underline live stamina countdown timer & counters
+Slide-out Hamburger Sidebar Navigation Drawer,navigation,must,yes,yes,216pt left drawer with trapezoidal grab handle mode stripes & white active gradient highlight
+News feed & Inbox reward claiming,navigation,should,yes,yes,InboxNewsView with Claim All & SQLite persistence
+Live Events US/stadium map with timed challenges,live events,must,yes,yes,US silhouette map pins + horizontal elevated card carousel with level locks & repeatable badges
+Stamina energy system with regen timer and Cash/Level-up refills,progression,must,yes,yes,Lazy UTC 10-min regen countdown + 100 Cash refill + level-up refill
+30-slot Ultimate Team Lineup (12 Offense 14 Defense 4 Special Teams),my team,must,yes,yes,Staggered Offense/Defense/Special pitch layout + MMPlayerCard artwork + Best Lineup optimizer
+Flippable Player Cards with Bronze/Silver/Gold/Elite tiers & 20+ attributes,my team,must,yes,yes,Uniformed jersey # portraits team crests ESPN cached headshots & 3D flip back view
 Team-wide and positional Stat Boost calculation (+AWR +SPD +STR),my team,must,yes,yes,OVRBoostEngine computes stacked boosts & recalculates unit/team OVR
-Item Binder (extra players trophies collectibles quicksells) with filters,my team,must,yes,yes,BinderView with tier/name filters & bulk quicksell
-Sets Hub (Player Upgrades Team Sets Legends Promo Sets Master),sets,must,yes,yes,SetsHubView with Auto-Add unslot Claim & non-repeatable lock
+Item Binder (extra players trophies collectibles quicksells) with filters,my team,must,yes,yes,Dark-styled search tier chips collectibles & bulk quicksell
+Sets Hub (Player Upgrades Team Sets Legends Promo Sets Master),sets,must,yes,yes,5-category hub & 2x5 horizontal Set Detail slot grid with opposing arrows Auto-Add Claim & Previous/Next
 Trophy system (Bronze Silver Gold Elite) as Set currency,sets,should,yes,yes,Trophies earned in packs/events/LvL & consumed in Sets
-Store & Pack Opening sequence (Pro Pack 7500 Coins / Promo Packs),store,must,yes,yes,Tap-to-rip pack Reveal All HIGH upgrade badges & Update Team
-Auction House search & multi-facet filtering (Name OVR Pos Team Tier Price),auction house,must,yes,yes,Search modal & Browse/My Auctions/My Bids horizontal card strip
-Auction House live Bidding Buy It Now (BIN) and 4h-24h timers,auction house,must,yes,yes,Atomic local bid/outbid refund BIN & live countdowns
-Auction House posting & 10% Coin Tax deduction on sales,auction house,must,yes,yes,SellPickerSheet & PostAuctionSheet with non-auctionable guard & 10% tax
-Head-to-Head (H2H) asynchronous 3-drive matches with Fan stakes,multiplayer,must,yes,yes,H2HHubView with 3-drive matches & AI opponent return drives
+Store & Pack Opening sequence (Pro Pack 7500 Coins / Promo Packs),store,must,yes,yes,NEW/#1 ITEM sashes Pack Info modal tap-to-rip HIGH upgrade badges Update Team & Go To Sets
+Auction House search & multi-facet filtering (Name OVR Pos Team Tier Price),auction house,must,yes,yes,Dark-styled Search filter modal & Browse/My Auctions/My Bids horizontal card strip
+Auction House live Bidding Buy It Now (BIN) and 4h-24h timers,auction house,must,yes,yes,Atomic local bid/outbid refund BIN live LED-green countdowns & ITEM SOLD status
+Auction House posting & 10% Coin Tax deduction on sales,auction house,must,yes,yes,Dark-styled SellAuctionSheet with non-auctionable guard & 10% tax net payout preview
+Head-to-Head (H2H) asynchronous 3-drive matches with Fan stakes,multiplayer,must,yes,yes,Crimson US map 4-button action rail & light-framed Matchup Popup with facing helmets
 H2H Divisions ladder (Rookie III to Hall of Fame at 10M Fans),multiplayer,should,yes,yes,13 divisions with automatic promotion & H2H Master collectible drops
-Defensive Strategy / Gameplan Play Counters (MM16 style),multiplayer,must,yes,yes,GameplanView 5-slot counters triggering instant blitz/sacks in H2H/LvL
-Seasons Mode (16-game NFL schedule + Playoffs + Super Bowl),seasons,must,yes,yes,16-game schedule + Playoffs + Super Bowl + Save & Exit persistence
-Leagues (create/join chat member roster commissioner controls),leagues,should,yes,yes,LeaguesHubView with chat roster & creation
-League vs. League (LvL) 3-drive tournaments & League Championships,leagues,should,yes,yes,LvL & Championship spin + 3-drive tournament scoring
-League Achievements tracking for 99 OVR Master players,leagues,could,yes,yes,Cumulative passing/rushing/wins progress for Rice/Smith/Hester
-Pre-snap Playbook overlay by Formation and Play Type with route art,gameplay,must,yes,yes,Canvas route diagrams across Run/Short/Long/PA/ST
-3D On-Field Football Gameplay (22 players physics AI clock down & distance),gameplay,must,yes,yes,SceneKit 3D stadium & 60Hz FootballSimEngine
-Touch & Gesture Ball-Carrier Controls (Virtual Stick + Truck/Juke/Spin/Hurdle/Stiff Arm),gameplay,must,yes,yes,Virtual thumbstick + Skill Move button & field swipe mode
-Touch Passing Controls (Tap receiver icon hold/drag to lead lob vs bullet),gameplay,must,yes,yes,Tap for lob vs hold/drag for directional lead bullet pass
-Kicking Power/Accuracy meter (Kickoff Punt Field Goal PAT),gameplay,must,yes,yes,2-phase aim & power kicking meter
-Pre-snap Audibles & Play Flip controls,gameplay,should,yes,yes,Flip Play & Audible buttons in pre-snap HUD
-In-Game Pause Drive Film play-by-play log and Box Score,gameplay,should,yes,yes,Pause modal showing play-by-play film & Save & Exit
-Post-Game / Drill Reward Summary & Level-Up Celebration modal,progression,must,yes,yes,End-of-drive summary & level-up stamina celebration modal
+Defensive Strategy / Gameplan Play Counters (MM16 style),multiplayer,must,yes,yes,GameplanView 5-slot counters triggering COUNTERED! blitzes in H2H/LvL
+Seasons Mode (16-game NFL schedule + Playoffs + Super Bowl),seasons,must,yes,yes,16-game horizontal schedule strip facing helmets + Save & Exit persistence
+Leagues (create/join chat member roster commissioner controls),leagues,should,yes,yes,4-tile LeaguesHubView with chat roster & creation
+League vs. League (LvL) 3-drive tournaments & League Championships,leagues,should,yes,yes,2-column LvL scoreboard with OFF/DEF/LVL & 3-drive tournament scoring
+League Achievements tracking for 99 OVR Master players,leagues,could,yes,yes,Cumulative passing/rushing/wins progress meters for Rice/Smith/Hester
+Pre-snap Playbook overlay by Formation and Play Type with route art,gameplay,must,yes,yes,Silver-framed PLAYCALL modal (Suggested/Play Type/Formation) FLIP toggle yardage ruler & personnel strip
+3D On-Field Football Gameplay (22 players physics AI clock down & distance),gameplay,must,yes,yes,60fps SCNSceneRendererDelegate stadium mowed turf crowd stands jersey numbers & animated players
+Touch & Gesture Ball-Carrier Controls (Virtual Stick + Truck/Juke/Spin/Hurdle/Stiff Arm),gameplay,must,yes,yes,Floating virtual thumbstick + Skill Move buttons with action popup banners
+Touch Passing Controls (Tap receiver icon hold/drag to lead lob vs bullet),gameplay,must,yes,yes,2D projected receiver buttons (Y/X/B/A/LB) + nameplates + THROW AWAY + tap lob / drag lead bullet
+Kicking Power/Accuracy meter (Kickoff Punt Field Goal PAT),gameplay,must,yes,yes,MMFanKickMeter swipe-through wedge with DRAG TO AIM controls
+Pre-snap Audibles & Play Flip controls,gameplay,should,yes,yes,Flip Play turf route ribbons & Audible bar in pre-snap HUD
+In-Game Pause Drive Film play-by-play log and Box Score,gameplay,should,yes,yes,Pause modal showing play-by-play film & Season Save & Exit
+Post-Game / Drill Reward Summary & Level-Up Celebration modal,progression,must,yes,yes,Light-framed MY GAME REWARDS modal over yardage ruler & Level-Up modal
 Trophy Room Daily Goals & Mobile Master progression tracker,progression,should,yes,yes,TrophyRoomView tracking Daily/Gameplay/H2H/Seasons/Master goals
-Card Compare side-by-side stat diff view in Inspector,my team,could,yes,yes,Stat delta comparison inside SlotInspectorSheet
-Audio SFX Crowd noise & UI feedback toggles,settings,could,yes,partial,Sliders & prefs persisted in SettingsProfileView; AVAudioEngine SFX clips pending
-Custom Offline / Bot Auction House & AI Opponent backfill,multiplayer,should,yes,yes,Bot market maker & AI H2H/LvL opponents built into GameStore
-Dynamic Seasonal Promo Calendar scheduler (Halloween Freeze Easter),live events,could,yes,partial,Themed Freeze/Domination events seeded; live UTC calendar rotation in /replica-backend
+Card Compare side-by-side stat diff view in Inspector,my team,could,yes,yes,3D card flip & side-by-side stat comparison in BenchSwapSheet & CardInspectorModal
+Audio SFX Crowd noise & UI feedback toggles,settings,could,yes,partial,Sliders & prefs persisted in SQLite3 SettingsProfileView; AVAudioEngine SFX clips pending
+Custom Offline / Bot Auction House & AI Opponent backfill,multiplayer,should,yes,yes,Bot market maker & AI H2H/LvL opponents persisted in LocalSQLiteDatabase
+Dynamic Seasonal Promo Calendar scheduler (Halloween Freeze Easter),live events,could,yes,yes,All-era & themed Freeze/Domination events seeded locally in SeedCatalogs
 EA Live Multiplayer Playerbase & Historical Server Endpoints,multiplayer,must,no,no,skip
 Apple App Store Real-Money Madden Cash IAP Billing,store,should,no,no,skip
 EA Proprietary Compiled 3D Assets Animations & Commentary Audio,gameplay,must,no,no,skip

@@ -1,10 +1,9 @@
 import Foundation
 import Combine
 
-/// Protocol matching `replica/architecture.md` Edge Functions so `/replica-backend`
-/// can swap `SupabaseRepository` without altering SwiftUI screens.
 @MainActor
 public protocol GameDataRepository: AnyObject {
+    func setDisplayName(_ name: String)
     func selectFavoriteTeam(_ teamAbbr: String)
     func openPack(_ packId: String, useCash: Bool) -> [PackRevealItem]?
     func updateBestLineup()
@@ -20,11 +19,10 @@ public protocol GameDataRepository: AnyObject {
 
 @MainActor
 public final class GameStore: ObservableObject, GameDataRepository {
-    // Persisted Save Container
     private struct SaveSnapshot: Codable {
         var profile: UserProfile
         var playerInstances: [PlayerInstance]
-        var lineupSlotIds: [String: UUID] // LineupSlotKey.rawValue -> PlayerInstance.id
+        var lineupSlotIds: [String: UUID]
         var collectibles: [String: Int]
         var setProgress: [String: SetProgressState]
         var completedLiveEventIds: [String]
@@ -59,26 +57,23 @@ public final class GameStore: ObservableObject, GameDataRepository {
 
     private let currentUserId = "local-player"
     private var regenTimer: Timer?
-    private let saveURL: URL
+    private let sqlite = LocalSQLiteDatabase()
+    private let snapshotKey = "main_profile_v1"
 
     public init() {
-        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
-            ?? URL(fileURLWithPath: NSTemporaryDirectory())
-        self.saveURL = docs.appendingPathComponent("gridiron16_save.json")
-
         let defaultProfile = UserProfile(
             uidDisplay: String(Int.random(in: 100_000_000...999_999_999)),
             displayName: "GRIDIRON_16",
             favoriteTeamAbbr: "KC",
             linkedProvider: "Guest",
-            onboardingStep: .pickTeam,
+            onboardingStep: .enterName,
             level: 1,
             xp: 0,
             staminaCurrent: 20,
             staminaMax: 20,
             staminaUpdatedAt: Date(),
-            coins: 15_000,
-            maddenCash: 300,
+            coins: 25_000,
+            maddenCash: 350,
             fansTotal: 0,
             teamOvr: 61,
             offenseOvr: 61,
@@ -89,7 +84,7 @@ public final class GameStore: ObservableObject, GameDataRepository {
         self.profile = defaultProfile
         self.computedOvr = OVRBoostEngine.compute(slots: [:])
 
-        if !loadFromDisk() {
+        if !loadFromDatabase() {
             seedInitialMarketplaceAndInbox()
         } else {
             refreshStaminaFromClock()
@@ -101,24 +96,33 @@ public final class GameStore: ObservableObject, GameDataRepository {
         regenTimer?.invalidate()
     }
 
-    // MARK: - Auth & Onboarding (S01, S02)
+    // MARK: - Auth & Onboarding (S01, S01b, S02b, S02, S12b)
     public func signIn(provider: String) {
         profile.linkedProvider = provider
+        if provider == "Linked" {
+            profile.coins += 250
+        }
         isAuthenticated = true
-        saveToDisk()
+        saveToDatabase()
+    }
+
+    public func setDisplayName(_ name: String) {
+        let clean = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(14))
+        profile.displayName = clean.isEmpty ? "GRIDIRON_16" : clean.uppercased()
+        profile.onboardingStep = .pickTeam
+        saveToDatabase()
     }
 
     public func linkAccount(provider: String) {
         profile.linkedProvider = provider
-        showToast("Account Linked", "Connected profile UID \(profile.uidDisplay) via \(provider).")
-        saveToDisk()
+        showToast("Profile Linked", "Saved local UID \(profile.uidDisplay) with \(provider).")
+        saveToDatabase()
     }
 
     public func selectFavoriteTeam(_ teamAbbr: String) {
         profile.favoriteTeamAbbr = teamAbbr
         profile.onboardingStep = .starterPack
 
-        // Seed 30 starter Bronze/Silver players + 1 Gold captain
         let starterTemplateIds: [String] = [
             "b_qb_1", "b_hb_1", "b_fb_1", "b_wr_1", "b_wr_2", "b_te_1", "s_wr_2",
             "b_ot_1", "s_ot_1", "b_og_1", "s_og_1", "b_c_1",
@@ -128,28 +132,27 @@ public final class GameStore: ObservableObject, GameDataRepository {
         ]
         playerInstances = starterTemplateIds.map { PlayerInstance(templateId: $0, status: .bench) }
         updateBestLineup()
-        // Trigger starter pack
         if let starterItems = openPack("pack_starter", useCash: false, free: true) {
-            pendingPackReveal = ("Starter Team Pack", starterItems)
+            pendingPackReveal = ("Welcome Pack", starterItems)
         }
         startNewSeason()
-        saveToDisk()
+        saveToDatabase()
     }
 
     public func completeStarterPackOnboarding() {
         profile.onboardingStep = .introDrill
-        saveToDisk()
+        saveToDatabase()
     }
 
     public func completeTutorialDrill() {
         profile.onboardingStep = .complete
         awardRewards(coins: 2_500, xp: 150, collectibleId: "trophy_bronze")
-        saveToDisk()
+        saveToDatabase()
     }
 
     // MARK: - Stamina & XP Level-Up
     public func refreshStaminaFromClock() {
-        let regenInterval: TimeInterval = 600 // 1 stamina / 10 mins
+        let regenInterval: TimeInterval = 600
         let elapsed = Date().timeIntervalSince(profile.staminaUpdatedAt)
         if elapsed >= regenInterval && profile.staminaCurrent < profile.staminaMax {
             let gained = Int(elapsed / regenInterval)
@@ -174,7 +177,7 @@ public final class GameStore: ObservableObject, GameDataRepository {
             profile.staminaUpdatedAt = Date()
         }
         profile.staminaCurrent -= cost
-        saveToDisk()
+        saveToDatabase()
         return true
     }
 
@@ -185,7 +188,7 @@ public final class GameStore: ObservableObject, GameDataRepository {
         profile.staminaCurrent = profile.staminaMax
         profile.staminaUpdatedAt = Date()
         showToast("Stamina Refilled", "Stamina restored to \(profile.staminaMax)/\(profile.staminaMax).")
-        saveToDisk()
+        saveToDatabase()
         return true
     }
 
@@ -210,10 +213,10 @@ public final class GameStore: ObservableObject, GameDataRepository {
             profile.coins += 1_000
             levelUpBanner = profile.level
         }
-        saveToDisk()
+        saveToDatabase()
     }
 
-    // MARK: - Lineup & Binder (S07, S08, S09)
+    // MARK: - Lineup & Binder
     public func updateBestLineup() {
         for idx in playerInstances.indices where playerInstances[idx].status == .roster {
             playerInstances[idx].status = .bench
@@ -225,7 +228,7 @@ public final class GameStore: ObservableObject, GameDataRepository {
             playerInstances[idx].status = .roster
         }
         recomputeTeamOvr()
-        saveToDisk()
+        saveToDatabase()
     }
 
     public func swapLineupSlot(_ slotKey: LineupSlotKey, with instanceId: UUID) {
@@ -239,7 +242,7 @@ public final class GameStore: ObservableObject, GameDataRepository {
         playerInstances[newIdx].status = .roster
         lineupSlots[slotKey] = playerInstances[newIdx]
         recomputeTeamOvr()
-        saveToDisk()
+        saveToDatabase()
     }
 
     private func recomputeTeamOvr() {
@@ -279,11 +282,11 @@ public final class GameStore: ObservableObject, GameDataRepository {
         if total > 0 {
             showToast("Quicksold Items", "Earned \(total.formatted()) Coins.")
         }
-        saveToDisk()
+        saveToDatabase()
         return total
     }
 
-    // MARK: - Store & Multi-Era Pack RNG (S11, S12)
+    // MARK: - Store & Multi-Era Packs
     public func openPack(_ packId: String, useCash: Bool) -> [PackRevealItem]? {
         openPack(packId, useCash: useCash, free: false)
     }
@@ -316,7 +319,7 @@ public final class GameStore: ObservableObject, GameDataRepository {
         }
 
         for _ in 0..<def.guaranteedGoldCount {
-            let pool = Double.random(in: 0...1) < 0.12 && !elites.isEmpty ? elites : golds
+            let pool = Double.random(in: 0...1) < 0.14 && !elites.isEmpty ? elites : golds
             if let pick = pool.randomElement() {
                 let inst = PlayerInstance(templateId: pick.id, status: .bench)
                 playerInstances.append(inst)
@@ -327,9 +330,9 @@ public final class GameStore: ObservableObject, GameDataRepository {
         while pulled.count < def.cardCount {
             let roll = Double.random(in: 0...1)
             let pool: [PlayerTemplate]
-            if roll < 0.04 { pool = elites }
-            else if roll < 0.22 { pool = golds }
-            else if roll < 0.60 { pool = silvers }
+            if roll < 0.05 { pool = elites }
+            else if roll < 0.25 { pool = golds }
+            else if roll < 0.65 { pool = silvers }
             else { pool = bronzes }
 
             if let pick = pool.randomElement() {
@@ -341,46 +344,48 @@ public final class GameStore: ObservableObject, GameDataRepository {
 
         for _ in 0..<def.trophyCount {
             let roll = Double.random(in: 0...1)
-            let tid = roll < 0.08 ? "trophy_elite" : (roll < 0.30 ? "trophy_gold" : (roll < 0.65 ? "trophy_silver" : "trophy_bronze"))
+            let tid = roll < 0.10 ? "trophy_elite" : (roll < 0.34 ? "trophy_gold" : (roll < 0.68 ? "trophy_silver" : "trophy_bronze"))
             collectibles[tid, default: 0] += 1
             pulled.append(.collectible(templateId: tid, quantity: 1))
         }
 
         incrementAchievement("daily_pack", by: 1)
-        saveToDisk()
+        saveToDatabase()
         return pulled
     }
 
-    // MARK: - Sets Hub (S10)
-    public func autoAddSet(_ setId: String) {
+    // MARK: - Sets Hub & Set Detail
+    public func slotEligibleItem(_ setId: String, req: SetRequirement) {
         guard let set = SeedCatalogs.sets.first(where: { $0.id == setId }) else { return }
         var prog = setProgress[setId] ?? SetProgressState()
         if !set.isRepeatable && prog.completionsCount > 0 { return }
+        if prog.slottedPlayerIds[req.slotIndex] != nil || prog.slottedCollectibles[req.slotIndex] != nil { return }
 
-        for req in set.requirements {
-            if prog.slottedPlayerIds[req.slotIndex] != nil || prog.slottedCollectibles[req.slotIndex] != nil {
-                continue
+        if req.kind == "collectible" {
+            let targetId = req.requiredTemplateId ?? SeedCatalogs.collectibles.first(where: {
+                $0.category == req.requiredCategory && $0.tier == req.requiredTier
+            })?.id
+            if let tid = targetId, (collectibles[tid] ?? 0) > 0 {
+                collectibles[tid] = (collectibles[tid] ?? 1) - 1
+                prog.slottedCollectibles[req.slotIndex] = tid
             }
-            if req.kind == "collectible" {
-                let targetId = req.requiredTemplateId ?? SeedCatalogs.collectibles.first(where: {
-                    $0.category == req.requiredCategory && $0.tier == req.requiredTier
-                })?.id
-                if let tid = targetId, (collectibles[tid] ?? 0) > 0 {
-                    collectibles[tid] = (collectibles[tid] ?? 1) - 1
-                    prog.slottedCollectibles[req.slotIndex] = tid
-                }
-            } else if req.kind == "player" {
-                if let idx = playerInstances.firstIndex(where: { inst in
-                    inst.status == .bench &&
-                    SeedTeamsAndPlayers.template(inst.templateId).tier == (req.requiredTier ?? .gold)
-                }) {
-                    playerInstances[idx].status = .setLocked
-                    prog.slottedPlayerIds[req.slotIndex] = playerInstances[idx].id
-                }
+        } else if req.kind == "player" {
+            if let idx = playerInstances.firstIndex(where: { inst in
+                inst.status == .bench && SeedTeamsAndPlayers.template(inst.templateId).tier == (req.requiredTier ?? .gold)
+            }) {
+                playerInstances[idx].status = .setLocked
+                prog.slottedPlayerIds[req.slotIndex] = playerInstances[idx].id
             }
         }
         setProgress[setId] = prog
-        saveToDisk()
+        saveToDatabase()
+    }
+
+    public func autoAddSet(_ setId: String) {
+        guard let set = SeedCatalogs.sets.first(where: { $0.id == setId }) else { return }
+        for req in set.requirements {
+            slotEligibleItem(setId, req: req)
+        }
     }
 
     public func unslotSet(_ setId: String, slotIndex: Int) {
@@ -393,7 +398,7 @@ public final class GameStore: ObservableObject, GameDataRepository {
             collectibles[tid, default: 0] += 1
         }
         setProgress[setId] = prog
-        saveToDisk()
+        saveToDatabase()
     }
 
     public func claimSet(_ setId: String) -> [PackRevealItem]? {
@@ -402,7 +407,6 @@ public final class GameStore: ObservableObject, GameDataRepository {
         let filledCount = prog.slottedPlayerIds.count + prog.slottedCollectibles.count
         guard filledCount == set.requirements.count else { return nil }
 
-        // Consume locked players
         for pid in prog.slottedPlayerIds.values {
             if let idx = playerInstances.firstIndex(where: { $0.id == pid }) {
                 playerInstances[idx].status = .quicksold
@@ -424,11 +428,11 @@ public final class GameStore: ObservableObject, GameDataRepository {
             return [.player(inst)]
         }
         showToast("Set Completed!", "\(set.title) claimed.")
-        saveToDisk()
+        saveToDatabase()
         return nil
     }
 
-    // MARK: - Auction House + AI Market Maker (S13, S14, S15)
+    // MARK: - Auction House
     public func postAuction(playerId: UUID, startPrice: Int, buyNowPrice: Int, durationHours: Int) -> Bool {
         guard let idx = playerInstances.firstIndex(where: { $0.id == playerId }),
               playerInstances[idx].status == .bench else { return false }
@@ -459,7 +463,7 @@ public final class GameStore: ObservableObject, GameDataRepository {
         )
         auctionListings.insert(listing, at: 0)
         showToast("Auction Posted", "\(tpl.fullName) listed for \(durationHours)h.")
-        saveToDisk()
+        saveToDatabase()
         return true
     }
 
@@ -478,7 +482,7 @@ public final class GameStore: ObservableObject, GameDataRepository {
         auctionListings[idx].currentBid = amount
         auctionListings[idx].highestBidderId = currentUserId
         showToast("Bid Placed", "Leading bid on \(auctionListings[idx].itemName) at \(amount.formatted()) Coins.")
-        saveToDisk()
+        saveToDatabase()
         return true
     }
 
@@ -502,7 +506,7 @@ public final class GameStore: ObservableObject, GameDataRepository {
             playerInstances.append(PlayerInstance(templateId: tplId, status: .bench))
         }
         showToast("Auction Won!", "Bought \(auctionListings[idx].itemName) for \(price.formatted()) Coins.")
-        saveToDisk()
+        saveToDatabase()
         return true
     }
 
@@ -511,7 +515,7 @@ public final class GameStore: ObservableObject, GameDataRepository {
         let lot = auctionListings[idx]
         if lot.sellerId == currentUserId && !lot.sellerClaimed {
             if lot.status == .sold, let finalPrice = lot.currentBid {
-                let netPayout = Int(Double(finalPrice) * 0.90) // 10% AH Tax
+                let netPayout = Int(Double(finalPrice) * 0.90)
                 profile.coins += netPayout
                 auctionListings[idx].sellerClaimed = true
                 showToast("Auction Payout", "Claimed \(netPayout.formatted()) Coins after 10% market tax.")
@@ -527,7 +531,7 @@ public final class GameStore: ObservableObject, GameDataRepository {
             }
             auctionListings[idx].winnerClaimed = true
         }
-        saveToDisk()
+        saveToDatabase()
     }
 
     public func refreshBotAuctionMarket() {
@@ -536,7 +540,6 @@ public final class GameStore: ObservableObject, GameDataRepository {
             if auctionListings[i].expiresAt <= now {
                 auctionListings[i].status = auctionListings[i].highestBidderId != nil ? .sold : .expired
             } else if auctionListings[i].sellerId == currentUserId && Double.random(in: 0...1) < 0.35 {
-                // Bot bids or buys reasonably priced user auctions
                 let bin = auctionListings[i].buyNowPrice
                 let nextBid = max(auctionListings[i].startPrice, (auctionListings[i].currentBid ?? 0) + 500)
                 if nextBid < bin {
@@ -550,11 +553,10 @@ public final class GameStore: ObservableObject, GameDataRepository {
             }
         }
 
-        // Keep at least 12 active bot listings across eras
         let activeCount = auctionListings.filter { $0.status == .active }.count
-        if activeCount < 12 {
+        if activeCount < 14 {
             let auctionables = SeedTeamsAndPlayers.players.filter { $0.isAuctionable }
-            for _ in activeCount..<14 {
+            for _ in activeCount..<16 {
                 guard let tpl = auctionables.randomElement() else { continue }
                 let basePrice = tpl.tier == .master ? 450_000 : (tpl.tier == .elite ? max(15_000, (tpl.baseOvr - 80) * 8_500) : (tpl.tier == .gold ? 3_500 : 800))
                 let bin = Int(Double(basePrice) * Double.random(in: 1.15...1.6))
@@ -581,7 +583,7 @@ public final class GameStore: ObservableObject, GameDataRepository {
                 ))
             }
         }
-        saveToDisk()
+        saveToDatabase()
     }
 
     // MARK: - Live Events, H2H, Seasons & Leagues
@@ -599,7 +601,7 @@ public final class GameStore: ObservableObject, GameDataRepository {
         } else {
             awardRewards(coins: 50, xp: 20)
         }
-        saveToDisk()
+        saveToDatabase()
     }
 
     public func toggleGameplanPlay(_ playId: String) {
@@ -608,7 +610,7 @@ public final class GameStore: ObservableObject, GameDataRepository {
         } else if gameplanPlayIds.count < 5 {
             gameplanPlayIds.append(playId)
         }
-        saveToDisk()
+        saveToDatabase()
     }
 
     public func startH2HMatch(opponentName: String, teamAbbr: String, ovr: Int) -> H2HMatch {
@@ -619,6 +621,9 @@ public final class GameStore: ObservableObject, GameDataRepository {
             opponentName: opponentName,
             opponentTeamAbbr: teamAbbr,
             opponentOvr: ovr,
+            opponentOffOvr: ovr + 1,
+            opponentDefOvr: max(60, ovr - 1),
+            opponentLevel: max(12, ovr - 55),
             opponentGameplanPlayIds: randomCounters,
             userScore: 0,
             opponentScore: 0,
@@ -629,7 +634,7 @@ public final class GameStore: ObservableObject, GameDataRepository {
             status: "active"
         )
         h2hMatches.insert(match, at: 0)
-        saveToDisk()
+        saveToDatabase()
         return match
     }
 
@@ -640,7 +645,6 @@ public final class GameStore: ObservableObject, GameDataRepository {
         h2hMatches[idx].userScore += points
         h2hMatches[idx].driveNumber += 1
 
-        // Simulate opponent response drive using user's Gameplan counter strength
         let counterBonus = Double(gameplanPlayIds.count) * 0.06
         let oppScored = Double.random(in: 0...1) < max(0.18, 0.45 - counterBonus) ? ([3, 7, 8].randomElement() ?? 7) : 0
         let oppDrive = DriveRecord(id: UUID(), offenseName: h2hMatches[idx].opponentName, driveIndex: h2hMatches[idx].driveNumber, plays: [PlayLogEntry(playName: "Simulated Drive", yards: oppScored > 0 ? 68 : 14, wasCountered: oppScored == 0, summary: oppScored > 0 ? "Opponent scored \(oppScored)" : "Your Gameplan forced a stop!")], pointsScored: oppScored)
@@ -662,7 +666,7 @@ public final class GameStore: ObservableObject, GameDataRepository {
         }
         incrementAchievement("daily_drive", by: 1)
         incrementAchievement("h2h_hof", setExact: profile.fansTotal)
-        saveToDisk()
+        saveToDatabase()
     }
 
     public func startNewSeason() {
@@ -691,7 +695,7 @@ public final class GameStore: ObservableObject, GameDataRepository {
             status: "regular",
             games: games
         )
-        saveToDisk()
+        saveToDatabase()
     }
 
     public func saveSeasonGameProgress(_ updatedGame: SeasonGame) {
@@ -701,7 +705,7 @@ public final class GameStore: ObservableObject, GameDataRepository {
         saved.status = "in_progress"
         camp.games[idx] = saved
         seasonCampaign = camp
-        saveToDisk()
+        saveToDatabase()
     }
 
     public func completeSeasonGame(_ finalGame: SeasonGame, passingYards: Int, rushingYards: Int) {
@@ -759,16 +763,16 @@ public final class GameStore: ObservableObject, GameDataRepository {
         }
 
         seasonCampaign = camp
-        saveToDisk()
+        saveToDatabase()
     }
 
-    // MARK: - Leagues & LvL (S19, S20)
+    // MARK: - Leagues & LvL
     public func createOrJoinLeague(name: String) {
-        let userMember = LeagueMember(id: currentUserId, displayName: profile.displayName, teamAbbr: profile.favoriteTeamAbbr, ovr: profile.teamOvr, fans: profile.fansTotal, role: "commissioner")
+        let userMember = LeagueMember(id: currentUserId, displayName: profile.displayName, teamAbbr: profile.favoriteTeamAbbr, ovr: profile.teamOvr, offOvr: profile.offenseOvr, defOvr: profile.defenseOvr, level: profile.level, fans: profile.fansTotal, role: "commissioner")
         let bots = [
-            LeagueMember(id: "m1", displayName: "GRIDIRON_KING", teamAbbr: "DAL", ovr: 92, fans: 450_000, role: "admin"),
-            LeagueMember(id: "m2", displayName: "BLITZ_99", teamAbbr: "BAL", ovr: 89, fans: 210_000, role: "member"),
-            LeagueMember(id: "m3", displayName: "FROST_BYTE", teamAbbr: "GB", ovr: 86, fans: 125_000, role: "member")
+            LeagueMember(id: "m1", displayName: "Squadsnipers", teamAbbr: "LV", ovr: 92, offOvr: 93, defOvr: 92, level: 46, fans: 450_000, role: "admin"),
+            LeagueMember(id: "m2", displayName: "SeahawkSpeed", teamAbbr: "SEA", ovr: 95, offOvr: 95, defOvr: 95, level: 29, fans: 210_000, role: "member"),
+            LeagueMember(id: "m3", displayName: "MiracleMan", teamAbbr: "NYG", ovr: 96, offOvr: 99, defOvr: 95, level: 34, fans: 125_000, role: "member")
         ]
         league = LeagueState(
             id: UUID(),
@@ -777,21 +781,21 @@ public final class GameStore: ObservableObject, GameDataRepository {
             members: [userMember] + bots,
             chat: [
                 LeagueChatMessage(id: UUID(), senderName: "System", body: "Welcome to \(name.isEmpty ? "Gridiron Legends" : name)! Spin an LvL tournament anytime.", sentAt: Date(), isSystem: true),
-                LeagueChatMessage(id: UUID(), senderName: "GRIDIRON_KING", body: "Let's grind passing yards for 99 Jerry Rice!", sentAt: Date(), isSystem: false)
+                LeagueChatMessage(id: UUID(), senderName: "Squadsnipers", body: "Let's grind passing yards for 99 Jerry Rice!", sentAt: Date(), isSystem: false)
             ],
             activeTournament: nil,
             passingYardsProgress: 4_200,
             rushingYardsProgress: 2_800,
             seasonWinsProgress: 12
         )
-        saveToDisk()
+        saveToDatabase()
     }
 
     public func sendLeagueChat(_ text: String) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, league != nil else { return }
         league?.chat.append(LeagueChatMessage(id: UUID(), senderName: profile.displayName, body: trimmed, sentAt: Date(), isSystem: false))
-        saveToDisk()
+        saveToDatabase()
     }
 
     public func spinLvLTournament(type: String = "lvl") {
@@ -799,14 +803,14 @@ public final class GameStore: ObservableObject, GameDataRepository {
         league?.activeTournament = LeagueTournament(
             id: UUID(),
             type: type,
-            rivalLeagueName: type == "lvl" ? "Canton Crushers" : "Internal Bracket",
+            rivalLeagueName: type == "lvl" ? "CHS Elite" : "Internal Bracket",
             userLeagueScore: 16,
             rivalLeagueScore: 14,
             userDrivesRemaining: 3,
             status: "active"
         )
         league?.chat.append(LeagueChatMessage(id: UUID(), senderName: "System", body: "Tournament started! Play your 3 drives.", sentAt: Date(), isSystem: true))
-        saveToDisk()
+        saveToDatabase()
     }
 
     public func completeLvLDrive(points: Int) {
@@ -819,10 +823,10 @@ public final class GameStore: ObservableObject, GameDataRepository {
             awardRewards(coins: won ? 5_000 : 1_500, xp: 200, collectibleId: won ? "trophy_gold" : "trophy_silver")
         }
         league?.activeTournament = t
-        saveToDisk()
+        saveToDatabase()
     }
 
-    // MARK: - Inbox & Trophy Room (S04, S25)
+    // MARK: - Inbox & Trophy Room
     public func claimAllInbox() {
         var totalCoins = 0
         var totalCash = 0
@@ -863,7 +867,6 @@ public final class GameStore: ObservableObject, GameDataRepository {
         }
     }
 
-    // MARK: - Helpers & Persistence
     public func showToast(_ title: String, _ body: String, isWarning: Bool = false) {
         toastMessage = (title, body, isWarning)
     }
@@ -885,7 +888,7 @@ public final class GameStore: ObservableObject, GameDataRepository {
         refreshBotAuctionMarket()
     }
 
-    public func saveToDisk() {
+    public func saveToDatabase() {
         let slotIds = Dictionary(uniqueKeysWithValues: lineupSlots.map { ($0.key.rawValue, $0.value.id) })
         let snap = SaveSnapshot(
             profile: profile,
@@ -903,12 +906,12 @@ public final class GameStore: ObservableObject, GameDataRepository {
             achievements: achievements
         )
         if let data = try? JSONEncoder().encode(snap) {
-            try? data.write(to: saveURL, options: .atomic)
+            sqlite.saveBlob(key: snapshotKey, data: data)
         }
     }
 
-    private func loadFromDisk() -> Bool {
-        guard let data = try? Data(contentsOf: saveURL),
+    private func loadFromDatabase() -> Bool {
+        guard let data = sqlite.loadBlob(key: snapshotKey),
               let snap = try? JSONDecoder().decode(SaveSnapshot.self, from: data) else {
             return false
         }

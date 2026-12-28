@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { ChevronUp, Lock, RotateCw, Shield } from "lucide-react";
+import { ChevronUp, Lock, RotateCw } from "lucide-react";
 import { type CardTier } from "./TierBoostPill";
 
 export type PlayerCardVariant = "mini" | "slot" | "strip" | "full";
@@ -13,6 +13,9 @@ export interface PlayerCardData {
   name: string;
   position: string;
   teamAbbr: string;
+  jerseyNumber?: number;
+  teamPrimary?: string;
+  teamSecondary?: string;
   program: string;
   tier: CardTier;
   baseOvr: number;
@@ -62,6 +65,29 @@ const TIER_PIPS: Record<CardTier, number> = {
   master: 4,
 };
 
+const TEAM_COLORS: Record<string, { primary: string; secondary: string }> = {
+  NE: { primary: "#002244", secondary: "#C60C30" },
+  NYG: { primary: "#0B2265", secondary: "#A71930" },
+  NYJ: { primary: "#125740", secondary: "#FFFFFF" },
+  BAL: { primary: "#241773", secondary: "#9E7C0C" },
+  OAK: { primary: "#111418", secondary: "#A5ACAF" },
+  LV: { primary: "#111418", secondary: "#A5ACAF" },
+  PHI: { primary: "#004C54", secondary: "#A5ACAF" },
+  CHI: { primary: "#0B162A", secondary: "#C83803" },
+  DEN: { primary: "#FB4F14", secondary: "#002244" },
+  MIA: { primary: "#008E97", secondary: "#FC4C02" },
+  DET: { primary: "#0076B6", secondary: "#B0B7BC" },
+  ARI: { primary: "#97233F", secondary: "#FFB612" },
+  WAS: { primary: "#5A1414", secondary: "#FFB612" },
+  GB: { primary: "#203731", secondary: "#FFB612" },
+  IND: { primary: "#002C5F", secondary: "#A2AAAD" },
+  PIT: { primary: "#101820", secondary: "#FFB612" },
+  CAR: { primary: "#0085CA", secondary: "#101820" },
+  KC: { primary: "#E31837", secondary: "#FFB81C" },
+  BUF: { primary: "#00338D", secondary: "#C60C30" },
+  CIN: { primary: "#FB4F14", secondary: "#101820" },
+};
+
 export function PlayerCard({
   player,
   slotLabel,
@@ -79,7 +105,6 @@ export function PlayerCard({
         aria-label={`Empty ${slotLabel ?? "roster"} slot`}
         className={`flex flex-col items-center justify-center gap-1 rounded-sm border border-dashed border-border-input bg-surface/80 text-text-muted transition duration-fast ease-standard hover:border-accent-text hover:text-text ${SIZE_CLASSES[variant]}`}
       >
-        <Shield className="h-4 w-4 opacity-60" aria-hidden="true" />
         <span className="font-mono text-[10px] font-bold uppercase">
           {slotLabel ?? "EMPTY"}
         </span>
@@ -93,6 +118,8 @@ export function PlayerCard({
   const firstName = player.firstName ?? (parts.length > 1 ? parts[0] : player.teamAbbr);
   const lastName = player.lastName ?? (parts.length > 1 ? parts.slice(1).join(" ") : parts[0]);
   const pipCount = TIER_PIPS[player.tier];
+  const palette = TEAM_COLORS[player.teamAbbr] ?? { primary: "#1c2638", secondary: "#94a3b8" };
+  const jerseyNo = player.jerseyNumber ?? (effectiveOvr % 89) + 10;
 
   const handleClick = () => {
     if (flippable) setFlipped((prev) => !prev);
@@ -112,27 +139,33 @@ export function PlayerCard({
           flipped ? "rotate-y-180" : ""
         }`}
       >
-        {/* Front Face: MM16 sharp rectangular metallic frame */}
+        {/* Front Face: MM16 sharp rectangular card with uniformed player portrait + jersey number */}
         <div
-          className={`backface-hidden absolute inset-0 flex flex-col justify-between overflow-hidden rounded-sm border border-border bg-gradient-to-br from-surface-raised via-surface to-bg shadow-card ${
+          className={`backface-hidden absolute inset-0 flex flex-col justify-between overflow-hidden rounded-sm border border-border bg-surface shadow-card ${
             player.tier === "elite"
               ? "shadow-glow-elite"
               : player.tier === "master"
                 ? "shadow-glow-master"
                 : ""
           }`}
+          style={{
+            backgroundImage: `linear-gradient(145deg, ${palette.primary}cc 0%, #14171c 65%, #0b0d10 100%)`,
+          }}
         >
-          {/* Top-left program tag & Top-right OVR + POS */}
+          {/* Top-left Team Crest & Top-right OVR + POS */}
           <div className="relative z-10 flex items-start justify-between p-1.5">
-            <div className="flex flex-col gap-0.5">
-              <span className="rounded-sm bg-bg/75 px-1 py-0.5 font-mono text-[8px] font-bold uppercase text-text-muted">
+            <div className="flex flex-col items-start gap-0.5">
+              <span
+                className="inline-flex h-4 min-w-[22px] items-center justify-center rounded-sm border px-1 font-display text-[8px] font-extrabold text-text shadow-card"
+                style={{ backgroundColor: palette.primary, borderColor: palette.secondary }}
+              >
                 {player.teamAbbr}
               </span>
               {player.isAuctionable === false && (
                 <Lock className="h-2.5 w-2.5 text-text-muted" aria-label="Non-auctionable" />
               )}
             </div>
-            <div className="text-right leading-none">
+            <div className="text-right leading-none drop-shadow">
               <span
                 className={`block font-display font-extrabold tracking-tight ${
                   variant === "full" ? "text-2xl" : variant === "strip" ? "text-lg" : "text-base"
@@ -140,20 +173,40 @@ export function PlayerCard({
               >
                 {effectiveOvr}
               </span>
-              <span className="block font-display text-[10px] font-bold uppercase text-text-muted">
+              <span className="block font-display text-[10px] font-bold uppercase text-text">
                 {player.position}
               </span>
             </div>
           </div>
 
-          {/* Center cutout silhouette */}
-          <div className="pointer-events-none flex flex-1 items-center justify-center">
-            <Shield
-              className={`${
-                variant === "full" ? "h-16 w-16" : "h-9 w-9"
-              } text-text/20`}
-              aria-hidden="true"
-            />
+          {/* Uniformed Football Player Cutout SVG (Helmet + Pads + Jersey #) */}
+          <div className="pointer-events-none absolute inset-x-0 bottom-6 top-3 flex items-center justify-center">
+            <svg viewBox="0 0 80 86" className="h-full w-auto" aria-hidden="true">
+              {/* Helmet */}
+              <circle cx="40" cy="20" r="11" fill={palette.primary} stroke={palette.secondary} strokeWidth="2" />
+              <rect x="38" y="9" width="4" height="22" fill={palette.secondary} />
+              <rect x="33" y="21" width="14" height="8" rx="2" fill="none" stroke={palette.secondary} strokeWidth="1.5" />
+              {/* Shoulder Pads & Jersey */}
+              <path
+                d="M24 31 L56 31 L72 45 L63 55 L59 52 L57 84 L23 84 L21 52 L17 55 L8 45 Z"
+                fill={palette.primary}
+                stroke={palette.secondary}
+                strokeWidth="1.8"
+              />
+              <rect x="17" y="34" width="4" height="12" fill={palette.secondary} />
+              <rect x="59" y="34" width="4" height="12" fill={palette.secondary} />
+              <text
+                x="40"
+                y="63"
+                textAnchor="middle"
+                fill="#f8fafc"
+                fontSize="22"
+                fontWeight="800"
+                fontFamily="Barlow Condensed, sans-serif"
+              >
+                {jerseyNo}
+              </text>
+            </svg>
           </div>
 
           {/* Optional HIGH upgrade badge */}
@@ -168,7 +221,7 @@ export function PlayerCard({
 
           {/* Bottom dark nameplate + 4 vertical tier pips + tier stripe */}
           <div className="relative z-10">
-            <div className="flex items-end justify-between gap-1 bg-bg/90 px-1.5 py-1">
+            <div className="flex items-end justify-between gap-1 bg-bg/95 px-1.5 py-1">
               <div className="min-w-0 leading-none">
                 <span
                   className={`block truncate font-display text-[8px] font-bold uppercase tracking-wide ${TIER_FIRST_NAME_TEXT[player.tier]}`}

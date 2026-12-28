@@ -1,4 +1,4 @@
-/* Measured directly from MM16 reference frames in replica/screens/ */
+/* Measured from 27 MM16 reference frames in replica/screens/ */
 :root {
   /* Color roles */
   --color-bg: #0b0d10;
@@ -6,6 +6,10 @@
   --color-surface-raised: #20252d;
   --color-border: #3a414d;
   --color-border-input: #7a8394;
+
+  /* Crisp light-silver modal frames (PLAYCALL / SELECT AN ACCOUNT / MY GAME REWARDS) */
+  --color-modal-chrome: #e2e8f0;
+  --color-on-modal-chrome: #0b0d10;
 
   --color-text: #f8fafc;
   --color-text-muted: #a8b1c0;
@@ -28,6 +32,12 @@
 
   --color-turf: #144827;
   --color-on-turf: #f8fafc;
+
+  /* Mode Top-Bar Underline Accents */
+  --color-mode-events: #eab308;
+  --color-mode-h2h: #dc2626;
+  --color-mode-season: #22c55e;
+  --color-mode-leagues: #38bdf8;
 
   /* MM16 Card Tiers */
   --color-tier-bronze: #b87333;
@@ -92,6 +102,6 @@
   /* Landscape iPhone Layout */
   --layout-hud-height: 46px;
   --layout-subnav-height: 38px;
-  --layout-sidebar-width: 220px;
+  --layout-sidebar-width: 216px;
   --layout-touch-min: 44px;
 }

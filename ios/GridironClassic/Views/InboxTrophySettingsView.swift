@@ -1,7 +1,6 @@
 import SwiftUI
-import UIKit
 
-// MARK: - S04 News & Inbox
+// MARK: - S04 Inbox & News
 
 public struct InboxNewsView: View {
     @EnvironmentObject private var store: GameStore
@@ -9,49 +8,53 @@ public struct InboxNewsView: View {
     public init() {}
 
     public var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 0) {
             HStack {
-                Text("NEWS & INBOX")
-                    .font(MMTheme.Typography.condensed(18, weight: .heavy))
+                Text("INBOX & GAME NEWS")
+                    .font(MMTheme.Typography.condensed(16, weight: .heavy))
                     .foregroundStyle(MMTheme.Colors.text)
                 Spacer()
-                MMButton("Claim All", variant: .success) {
+                MMButton("CLAIM ALL REWARDS", variant: .success, isDisabled: !store.inbox.contains(where: { !$0.isClaimed && !$0.isNewsOnly })) {
                     store.claimAllInbox()
                 }
             }
+            .padding(.horizontal, 14)
+            .frame(height: 44)
+            .background(MMTheme.Colors.surface)
+            .overlay(alignment: .bottom) { Rectangle().fill(MMTheme.Colors.border).frame(height: 1) }
 
             ScrollView {
                 VStack(spacing: 8) {
                     ForEach(store.inbox) { item in
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 12) {
+                            Image(systemName: item.isNewsOnly ? "newspaper.fill" : "gift.fill")
+                                .font(.system(size: 20))
+                                .foregroundStyle(item.isClaimed ? MMTheme.Colors.textMuted : MMTheme.Colors.warningText)
+                                .frame(width: 36)
+
+                            VStack(alignment: .leading, spacing: 3) {
                                 Text(item.title.uppercased())
-                                    .font(MMTheme.Typography.condensed(14, weight: .bold))
+                                    .font(MMTheme.Typography.condensed(13, weight: .heavy))
                                     .foregroundStyle(MMTheme.Colors.text)
                                 Text(item.body)
-                                    .font(MMTheme.Typography.condensed(12))
+                                    .font(MMTheme.Typography.condensed(11.5, weight: .medium))
                                     .foregroundStyle(MMTheme.Colors.textMuted)
                             }
                             Spacer()
-                            if item.isNewsOnly {
-                                Text("NEWS").font(MMTheme.Typography.mono(10)).foregroundStyle(MMTheme.Colors.accentText)
-                            } else if item.isClaimed {
-                                Text("CLAIMED").font(MMTheme.Typography.mono(10)).foregroundStyle(MMTheme.Colors.successText)
-                            } else {
-                                Text("+\(item.coins) C / +\(item.cash) $")
+                            if !item.isNewsOnly {
+                                Text(item.isClaimed ? "CLAIMED" : "+\(item.coins.formatted()) COINS / +\(item.cash) CASH")
                                     .font(MMTheme.Typography.mono(10, weight: .bold))
-                                    .foregroundStyle(MMTheme.Colors.warningText)
+                                    .foregroundStyle(item.isClaimed ? MMTheme.Colors.textMuted : MMTheme.Colors.successText)
                             }
                         }
-                        .padding(10)
+                        .padding(12)
                         .background(MMTheme.Colors.surfaceRaised)
-                        .overlay(RoundedRectangle(cornerRadius: 2).stroke(MMTheme.Colors.border, lineWidth: 1))
+                        .overlay(Rectangle().stroke(MMTheme.Colors.border, lineWidth: 1))
                     }
                 }
+                .padding(14)
             }
         }
-        .padding(16)
-        .background(MMTheme.Colors.bg)
     }
 }
 
@@ -64,90 +67,188 @@ public struct TrophyRoomView: View {
 
     public var body: some View {
         ScrollView {
-            VStack(spacing: 10) {
-                ForEach(store.achievements) { goal in
-                    let done = goal.currentValue >= goal.targetValue
-                    HStack {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("[\(goal.category.uppercased())] \(goal.title.uppercased())")
-                                .font(MMTheme.Typography.condensed(14, weight: .heavy))
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 14) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("TROPHY CASE & MASTER PROGRESS")
+                            .font(MMTheme.Typography.condensed(18, weight: .heavy))
+                            .foregroundStyle(MMTheme.Colors.text)
+                        Text("Division: \(store.profile.division.rawValue) (\(store.profile.fansTotal.formatted()) Fans) · Mobile Master OBJ Progress")
+                            .font(MMTheme.Typography.mono(10.5, weight: .bold))
+                            .foregroundStyle(MMTheme.Colors.warningText)
+                    }
+                    Spacer()
+                }
+
+                // Trophy counts
+                HStack(spacing: 10) {
+                    ForEach(["trophy_bronze", "trophy_silver", "trophy_gold", "trophy_elite", "col_domination", "col_h2h_master", "col_season_master"], id: \.self) { cid in
+                        let col = SeedCatalogs.collectible(cid)
+                        let qty = store.collectibles[cid] ?? 0
+                        VStack(spacing: 4) {
+                            Image(systemName: "trophy.fill")
+                                .font(.system(size: 18))
+                                .foregroundStyle(col.tier.color)
+                            Text(col.title.replacingOccurrences(of: " Collectible", with: "").uppercased())
+                                .font(MMTheme.Typography.condensed(9.5, weight: .heavy))
                                 .foregroundStyle(MMTheme.Colors.text)
-                            Text(goal.description)
-                                .font(MMTheme.Typography.condensed(12))
+                                .lineLimit(1)
+                            Text("x\(qty)")
+                                .font(MMTheme.Typography.mono(11, weight: .bold))
+                                .foregroundStyle(qty > 0 ? MMTheme.Colors.successText : MMTheme.Colors.textMuted)
+                        }
+                        .padding(8)
+                        .frame(maxWidth: .infinity)
+                        .background(MMTheme.Colors.surfaceRaised)
+                        .overlay(Rectangle().stroke(col.tier.color.opacity(0.6), lineWidth: 1))
+                    }
+                }
+
+                // Achievements List
+                ForEach(store.achievements) { ach in
+                    let ready = ach.currentValue >= ach.targetValue && !ach.isClaimed
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(ach.title.uppercased())
+                                .font(MMTheme.Typography.condensed(13.5, weight: .heavy))
+                                .foregroundStyle(MMTheme.Colors.text)
+                            Text("\(ach.description) (\(min(ach.currentValue, ach.targetValue))/\(ach.targetValue))")
+                                .font(MMTheme.Typography.condensed(11, weight: .medium))
                                 .foregroundStyle(MMTheme.Colors.textMuted)
-                            ProgressView(value: min(1.0, Double(goal.currentValue) / Double(goal.targetValue)))
-                                .tint(done ? MMTheme.Colors.successText : MMTheme.Colors.accentText)
                         }
                         Spacer()
-                        Text("\(min(goal.currentValue, goal.targetValue))/\(goal.targetValue)")
-                            .font(MMTheme.Typography.mono(11, weight: .bold))
-                            .foregroundStyle(MMTheme.Colors.text)
-                        if goal.isClaimed {
-                            Text("CLAIMED").font(MMTheme.Typography.mono(10, weight: .bold)).foregroundStyle(MMTheme.Colors.successText)
-                        } else if done {
-                            MMButton("Claim", variant: .success) {
-                                store.claimAchievement(goal.id)
+                        if ach.isClaimed {
+                            Text("COMPLETED")
+                                .font(MMTheme.Typography.mono(10, weight: .bold))
+                                .foregroundStyle(MMTheme.Colors.textMuted)
+                        } else {
+                            MMButton(ready ? "CLAIM +\(ach.rewardCoins.formatted())" : "IN PROGRESS", variant: ready ? .success : .metallic(underline: nil), isDisabled: !ready) {
+                                store.claimAchievement(ach.id)
                             }
                         }
                     }
-                    .padding(12)
+                    .padding(10)
                     .background(MMTheme.Colors.surfaceRaised)
-                    .overlay(RoundedRectangle(cornerRadius: 2).stroke(MMTheme.Colors.border, lineWidth: 1))
+                    .overlay(Rectangle().stroke(ready ? MMTheme.Colors.successText : MMTheme.Colors.border, lineWidth: 1))
                 }
             }
-            .padding(16)
+            .padding(14)
         }
-        .background(MMTheme.Colors.bg)
     }
 }
 
-// MARK: - S26 Settings & Profile
+// MARK: - S26 Settings & Local SQLite Profile
 
 public struct SettingsProfileView: View {
     @EnvironmentObject private var store: GameStore
+    @State private var nameEdit = ""
 
     public init() {}
 
     public var body: some View {
+        let team = SeedTeamsAndPlayers.team(abbr: store.profile.favoriteTeamAbbr)
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("UID: \(store.profile.uidDisplay) · Provider: \(store.profile.linkedProvider)")
-                            .font(MMTheme.Typography.mono(12, weight: .bold))
-                            .foregroundStyle(MMTheme.Colors.accentText)
-                        Text("Personal non-distributed build · All-Era NFL Rosters Active")
-                            .font(MMTheme.Typography.condensed(12))
-                            .foregroundStyle(MMTheme.Colors.textMuted)
+            HStack(alignment: .top, spacing: 14) {
+                // Left: Coach Profile & SQLite Info
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 10) {
+                        MMTeamCrest(abbr: team.abbr, primaryHex: team.primaryHex, secondaryHex: team.secondaryHex, size: 42)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(store.profile.displayName)
+                                .font(MMTheme.Typography.condensed(18, weight: .heavy))
+                                .foregroundStyle(MMTheme.Colors.text)
+                            Text("UID: \(store.profile.uidDisplay) · Provider: \(store.profile.linkedProvider)")
+                                .font(MMTheme.Typography.mono(10, weight: .bold))
+                                .foregroundStyle(MMTheme.Colors.accentText)
+                        }
                     }
-                    Spacer()
-                    MMButton("Copy UID", variant: .primary) {
-                        UIPasteboard.general.string = store.profile.uidDisplay
-                        store.showToast("UID Copied", store.profile.uidDisplay)
+
+                    Text("100% On-Device SQLite Save Active (`gridiron_classic.sqlite`). No external servers required.")
+                        .font(MMTheme.Typography.condensed(11, weight: .medium))
+                        .foregroundStyle(MMTheme.Colors.successText)
+
+                    HStack(spacing: 8) {
+                        ZStack(alignment: .leading) {
+                            if nameEdit.isEmpty {
+                                Text("Rename Coach (Max 14)...")
+                                    .font(MMTheme.Typography.condensed(12, weight: .medium))
+                                    .foregroundStyle(MMTheme.Colors.textMuted)
+                                    .padding(.horizontal, 8)
+                            }
+                            TextField("", text: $nameEdit)
+                                .font(MMTheme.Typography.condensed(12, weight: .bold))
+                                .foregroundStyle(MMTheme.Colors.text)
+                                .padding(.horizontal, 8)
+                                .frame(height: 32)
+                        }
+                        .background(MMTheme.Colors.bg)
+                        .overlay(Rectangle().stroke(MMTheme.Colors.border, lineWidth: 1))
+
+                        MMButton("SAVE NAME", variant: .primary) {
+                            if !nameEdit.isEmpty {
+                                store.setDisplayName(nameEdit)
+                                store.profile.onboardingStep = .complete
+                                store.saveToDatabase()
+                                nameEdit = ""
+                            }
+                        }
                     }
-                    MMButton("Link Apple ID", variant: .metallic(underline: MMTheme.Colors.accentText)) {
-                        store.linkAccount(provider: "Apple ID")
+
+                    HStack(spacing: 8) {
+                        MMButton("LINK LOCAL PROFILE", variant: .metallic(underline: MMTheme.Colors.accent)) {
+                            store.linkAccount(provider: "Local UID Linked")
+                        }
                     }
                 }
-                .padding(12)
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .background(MMTheme.Colors.surfaceRaised)
+                .overlay(Rectangle().stroke(MMTheme.Colors.border, lineWidth: 1))
 
-                Toggle("Skill Move Button Mode (Off = Field Swipes)", isOn: $store.profile.controlPrefs.useSkillButton)
-                    .onChange(of: store.profile.controlPrefs.useSkillButton) { _, _ in store.saveToDisk() }
-                Toggle("Auto-Sprint Ball Carrier", isOn: $store.profile.controlPrefs.autoSprint)
-                    .onChange(of: store.profile.controlPrefs.autoSprint) { _, _ in store.saveToDisk() }
-                Toggle("Wide Broadcast Camera", isOn: $store.profile.controlPrefs.cameraWide)
-                    .onChange(of: store.profile.controlPrefs.cameraWide) { _, _ in store.saveToDisk() }
+                // Right: Gameplay & Audio Preferences
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("CONTROLS & AUDIO PREFERENCES")
+                        .font(MMTheme.Typography.condensed(15, weight: .heavy))
+                        .foregroundStyle(MMTheme.Colors.text)
 
-                HStack {
-                    Text("SFX Volume").font(MMTheme.Typography.condensed(13, weight: .bold))
-                    Slider(value: $store.profile.controlPrefs.sfxVolume, in: 0...1)
-                    Text("Crowd Volume").font(MMTheme.Typography.condensed(13, weight: .bold))
-                    Slider(value: $store.profile.controlPrefs.crowdVolume, in: 0...1)
+                    Toggle("Auto-Sprint Ball Carrier", isOn: Binding(
+                        get: { store.profile.controlPrefs.autoSprint },
+                        set: { store.profile.controlPrefs.autoSprint = $0; store.saveToDatabase() }
+                    ))
+                    .font(MMTheme.Typography.condensed(12.5, weight: .bold))
+                    .tint(MMTheme.Colors.success)
+
+                    Toggle("Wide Broadcast Camera", isOn: Binding(
+                        get: { store.profile.controlPrefs.cameraWide },
+                        set: { store.profile.controlPrefs.cameraWide = $0; store.saveToDatabase() }
+                    ))
+                    .font(MMTheme.Typography.condensed(12.5, weight: .bold))
+                    .tint(MMTheme.Colors.success)
+
+                    Toggle("On-Screen Skill Move Button", isOn: Binding(
+                        get: { store.profile.controlPrefs.useSkillButton },
+                        set: { store.profile.controlPrefs.useSkillButton = $0; store.saveToDatabase() }
+                    ))
+                    .font(MMTheme.Typography.condensed(12.5, weight: .bold))
+                    .tint(MMTheme.Colors.success)
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("SFX VOLUME: \(Int(store.profile.controlPrefs.sfxVolume * 100))%")
+                            .font(MMTheme.Typography.mono(10, weight: .bold))
+                            .foregroundStyle(MMTheme.Colors.textMuted)
+                        Slider(value: Binding(
+                            get: { store.profile.controlPrefs.sfxVolume },
+                            set: { store.profile.controlPrefs.sfxVolume = $0; store.saveToDatabase() }
+                        ), in: 0...1)
+                        .tint(MMTheme.Colors.accentText)
+                    }
                 }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(MMTheme.Colors.surfaceRaised)
+                .overlay(Rectangle().stroke(MMTheme.Colors.border, lineWidth: 1))
             }
-            .padding(16)
+            .padding(14)
         }
-        .background(MMTheme.Colors.bg)
     }
 }

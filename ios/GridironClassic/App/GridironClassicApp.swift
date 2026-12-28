@@ -21,6 +21,13 @@ struct GridironClassicApp: App {
                 .environmentObject(store)
                 .preferredColorScheme(.dark)
                 .statusBarHidden(true)
+                .onAppear {
+                    for scene in UIApplication.shared.connectedScenes {
+                        if let windowScene = scene as? UIWindowScene {
+                            windowScene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscape))
+                        }
+                    }
+                }
         }
     }
 }

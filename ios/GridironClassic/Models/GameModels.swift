@@ -120,7 +120,7 @@ public struct PlayerStats: Codable, Hashable, Sendable {
     }
 }
 
-// MARK: - Entities (Aligned with replica/schema.sql)
+// MARK: - Entities
 
 public struct NFLTeam: Identifiable, Codable, Hashable, Sendable {
     public let id: String
@@ -142,6 +142,7 @@ public struct PlayerTemplate: Identifiable, Codable, Hashable, Sendable {
     public let firstName: String
     public let lastName: String
     public let teamAbbr: String
+    public let jerseyNumber: Int
     public let position: PlayerPosition
     public let era: PlayerEra
     public let programName: String
@@ -152,6 +153,7 @@ public struct PlayerTemplate: Identifiable, Codable, Hashable, Sendable {
     public let boostStat: StatKey?
     public let boostAmount: Int
     public let boostScope: BoostScope
+    public let headshotUrl: String?
     public let stats: PlayerStats
 
     public var fullName: String { "\(firstName) \(lastName)" }
@@ -190,19 +192,14 @@ public struct CollectibleTemplate: Identifiable, Codable, Hashable, Sendable {
     public let quicksellCoins: Int
 }
 
-public struct CollectibleStack: Identifiable, Codable, Hashable, Sendable {
-    public var id: String { templateId }
-    public let templateId: String
-    public var quantity: Int
-}
-
 // MARK: - Packs & Sets
 
 public struct PackDefinition: Identifiable, Codable, Hashable, Sendable {
     public let id: String
     public let title: String
     public let subtitle: String
-    public let category: String // Featured, Packs, Bundles
+    public let category: String // Featured, Player Packs, Bundles
+    public let ribbonTag: String? // "NEW" | "#1 ITEM"
     public let costCoins: Int?
     public let costCash: Int?
     public let cardCount: Int
@@ -234,12 +231,11 @@ public struct SetRequirement: Codable, Hashable, Sendable {
 }
 
 public enum SetCategory: String, Codable, CaseIterable, Sendable {
+    case recommended = "Recommended"
+    case events = "Events"
     case upgrades = "Upgrades"
-    case teamSets = "Team Sets"
-    case legends = "Legends"
-    case liveEvents = "Live Events"
+    case players = "Players"
     case seasonal = "Seasonal"
-    case mobileMaster = "Mobile Master"
 }
 
 public struct SetDefinition: Identifiable, Codable, Hashable, Sendable {
@@ -280,6 +276,9 @@ public struct LiveEvent: Identifiable, Codable, Hashable, Sendable {
     public let mapX: Double // 0..100
     public let mapY: Double // 0..100
     public let staminaCost: Int
+    public let minLevel: Int
+    public let starRating: Double
+    public let isRepeatable: Bool
     public let challengeType: ChallengeType
     public let difficulty: String
     public let cpuTeamAbbr: String
@@ -299,11 +298,20 @@ public enum PlayCategory: String, Codable, CaseIterable, Sendable {
     case playAction = "Play Action"
     case specialTeams = "Special Teams"
     case defense = "Defense"
+
+    public var shortTag: String {
+        switch self {
+        case .run: return "RUN"
+        case .shortPass, .longPass, .playAction: return "PASS"
+        case .specialTeams: return "ST"
+        case .defense: return "DEF"
+        }
+    }
 }
 
 public struct RoutePoint: Codable, Hashable, Sendable {
-    public let dx: Double // yards lateral
-    public let dy: Double // yards downfield
+    public let dx: Double
+    public let dy: Double
 }
 
 public struct PlayDefinition: Identifiable, Codable, Hashable, Sendable {
@@ -313,8 +321,9 @@ public struct PlayDefinition: Identifiable, Codable, Hashable, Sendable {
     public let name: String
     public let category: PlayCategory
     public let isCounterable: Bool
+    public let isSuggested: Bool
     public let primaryTargetLabel: String
-    public let routes: [String: [RoutePoint]] // role -> waypoints
+    public let routes: [String: [RoutePoint]]
 }
 
 // MARK: - Auction House
@@ -417,10 +426,13 @@ public struct H2HMatch: Identifiable, Codable, Hashable, Sendable {
     public let opponentName: String
     public let opponentTeamAbbr: String
     public let opponentOvr: Int
+    public let opponentOffOvr: Int
+    public let opponentDefOvr: Int
+    public let opponentLevel: Int
     public let opponentGameplanPlayIds: [String]
     public var userScore: Int
     public var opponentScore: Int
-    public var driveNumber: Int // 1..6 (3 user drives, 3 AI/opponent drives)
+    public var driveNumber: Int
     public var isUserTurn: Bool
     public var fanStakes: Int
     public var drives: [DriveRecord]
@@ -429,7 +441,7 @@ public struct H2HMatch: Identifiable, Codable, Hashable, Sendable {
 
 public struct SeasonGame: Identifiable, Codable, Hashable, Sendable {
     public let id: UUID
-    public let weekNumber: Int // 1..16 regular, 17-19 playoffs, 20 Super Bowl
+    public let weekNumber: Int
     public let roundLabel: String
     public let opponentTeamAbbr: String
     public let isHome: Bool
@@ -453,7 +465,7 @@ public struct SeasonCampaign: Codable, Hashable, Sendable {
     public var losses: Int
     public var passingYards: Int
     public var rushingYards: Int
-    public var status: String // regular | playoffs | super_bowl | completed | eliminated
+    public var status: String
     public var games: [SeasonGame]
 }
 
@@ -462,8 +474,13 @@ public struct LeagueMember: Identifiable, Codable, Hashable, Sendable {
     public let displayName: String
     public let teamAbbr: String
     public let ovr: Int
+    public let offOvr: Int
+    public let defOvr: Int
+    public let level: Int
     public let fans: Int
-    public var role: String // commissioner | admin | member
+    public var role: String
+    public var drivesLeft: Int = 3
+    public var pointsAgainst: Int = 0
 }
 
 public struct LeagueChatMessage: Identifiable, Codable, Hashable, Sendable {
@@ -476,12 +493,12 @@ public struct LeagueChatMessage: Identifiable, Codable, Hashable, Sendable {
 
 public struct LeagueTournament: Identifiable, Codable, Hashable, Sendable {
     public let id: UUID
-    public let type: String // lvl | championship
+    public let type: String
     public let rivalLeagueName: String
     public var userLeagueScore: Int
     public var rivalLeagueScore: Int
     public var userDrivesRemaining: Int
-    public var status: String // active | finished
+    public var status: String
 }
 
 public struct LeagueState: Codable, Hashable, Sendable {
@@ -511,7 +528,7 @@ public struct InboxItem: Identifiable, Codable, Hashable, Sendable {
 
 public struct AchievementGoal: Identifiable, Codable, Hashable, Sendable {
     public let id: String
-    public let category: String // Daily, Gameplay, H2H, Seasons, Leagues, Master
+    public let category: String
     public let title: String
     public let description: String
     public let targetValue: Int
@@ -531,14 +548,14 @@ public struct ControlPreferences: Codable, Hashable, Sendable {
 }
 
 public enum OnboardingStep: String, Codable, Sendable {
-    case pickTeam, starterPack, introDrill, complete
+    case enterName, pickTeam, starterPack, introDrill, complete
 }
 
 public struct UserProfile: Codable, Hashable, Sendable {
     public var uidDisplay: String
     public var displayName: String
     public var favoriteTeamAbbr: String
-    public var linkedProvider: String // Guest | Apple ID | Game Center
+    public var linkedProvider: String
     public var onboardingStep: OnboardingStep
     public var level: Int
     public var xp: Int

@@ -1,357 +1,301 @@
 import SwiftUI
 
-// MARK: - S13, S14, S15 Auction House
+// MARK: - S13–S15 Auction House
 
 public struct AuctionHouseView: View {
     @EnvironmentObject private var store: GameStore
-
-    @State private var activeTab: String = "Browse"
-    @State private var showSearchModal: Bool = false
-    @State private var showSellSheet: Bool = false
-    @State private var selectedListing: AuctionListing?
-
-    // Search Filters
-    @State private var searchQuery: String = ""
-    @State private var filterPos: PlayerPosition?
-    @State private var filterTier: MMCardTier?
-    @State private var minOvrText: String = ""
-    @State private var maxBinText: String = ""
+    @State private var tab = "Browse"
+    @State private var showSearchSheet = false
+    @State private var showSellSheet = false
+    @State private var queryName = ""
+    @State private var minOvrFilter = 60
+    @State private var maxBuyNowFilter = 1_000_000
+    @State private var tierFilter: MMCardTier?
 
     public init() {}
 
-    public var body: some View {
-        let filteredListings = store.auctionListings.filter { lot in
-            switch activeTab {
-            case "Browse":
-                guard lot.status == .active else { return false }
-                if !searchQuery.isEmpty && !lot.itemName.localizedCaseInsensitiveContains(searchQuery) { return false }
-                if let pos = filterPos, lot.itemPosition != pos { return false }
-                if let tier = filterTier, lot.itemTier != tier { return false }
-                if let minOvr = Int(minOvrText), lot.itemOvr < minOvr { return false }
-                if let maxBin = Int(maxBinText), lot.buyNowPrice > maxBin { return false }
-                return true
-            case "My Auctions":
+    private var visibleListings: [AuctionListing] {
+        store.auctionListings.filter { lot in
+            if tab == "My Auctions" {
                 return lot.sellerId == "local-player"
-            case "My Bids":
-                return lot.highestBidderId == "local-player"
-            default:
-                return true
             }
+            if tab == "My Bids" {
+                return lot.highestBidderId == "local-player"
+            }
+            guard lot.status == .active else { return false }
+            if !queryName.isEmpty && !lot.itemName.localizedCaseInsensitiveContains(queryName) { return false }
+            if lot.itemOvr < minOvrFilter { return false }
+            if lot.buyNowPrice > maxBuyNowFilter { return false }
+            if let tierFilter, lot.itemTier != tierFilter { return false }
+            return true
         }
+    }
 
+    public var body: some View {
         VStack(spacing: 0) {
-            // Sub-bar matching S13-auction-house.png
-            HStack(spacing: 16) {
+            HStack(spacing: 8) {
                 ForEach(["Browse", "My Auctions", "My Bids"], id: \.self) { t in
-                    Button { activeTab = t } label: {
-                        HStack(spacing: 5) {
-                            Rectangle()
-                                .fill(activeTab == t ? MMTheme.Colors.accentText : MMTheme.Colors.textMuted)
-                                .frame(width: 6, height: 6)
-                            Text(t.uppercased())
-                                .font(MMTheme.Typography.condensed(12, weight: .bold))
-                                .foregroundStyle(activeTab == t ? MMTheme.Colors.accentText : MMTheme.Colors.textMuted)
-                        }
-                    }
+                    MMButton(t, variant: tab == t ? .primary : .metallic(underline: nil)) { tab = t }
                 }
                 Spacer()
-                MMButton("Search", variant: .metallic(underline: MMTheme.Colors.accentText)) {
-                    showSearchModal = true
+                MMButton("SEARCH", variant: .lightFramed(underline: MMTheme.Colors.accent)) {
+                    showSearchSheet = true
                 }
-                MMButton("Sell", variant: .metallic(underline: MMTheme.Colors.accentText)) {
-                    showSellSheet = true
-                }
-                Button {
+                MMButton("SELL PLAYER", variant: .success) { showSellSheet = true }
+                MMButton("REFRESH", variant: .metallic(underline: nil)) {
                     store.refreshBotAuctionMarket()
-                } label: {
-                    Image(systemName: "arrow.triangle.2.circlepath")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(MMTheme.Colors.bg)
-                        .frame(width: 30, height: 30)
-                        .background(MMTheme.Colors.text)
-                        .clipShape(RoundedRectangle(cornerRadius: 2))
                 }
             }
-            .padding(.horizontal, 14)
-            .frame(height: MMTheme.Layout.subNavHeight)
+            .padding(.horizontal, 12)
+            .frame(height: 44)
             .background(MMTheme.Colors.surface)
+            .overlay(alignment: .bottom) { Rectangle().fill(MMTheme.Colors.border).frame(height: 1) }
 
-            // Horizontal Scrollable Card Strip over Stadium Turf
-            ZStack {
-                LinearGradient(colors: [MMTheme.Colors.bg, MMTheme.Colors.turf.opacity(0.6)], startPoint: .top, endPoint: .bottom)
-
-                if filteredListings.isEmpty {
-                    Text("No auctions match your current filters.")
-                        .font(MMTheme.Typography.condensed(14, weight: .bold))
-                        .foregroundStyle(MMTheme.Colors.textMuted)
-                } else {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 12) {
-                            ForEach(filteredListings) { lot in
-                                Button { selectedListing = lot } label: {
-                                    VStack(spacing: 6) {
-                                        if let tplId = lot.playerTemplateId {
-                                            let tpl = SeedTeamsAndPlayers.template(tplId)
-                                            MMPlayerCard(firstName: tpl.firstName, lastName: tpl.lastName, position: tpl.position.rawValue, ovr: tpl.baseOvr, tier: tpl.tier)
-                                        }
-                                        // Timer / Sold + Prices
-                                        VStack(spacing: 3) {
-                                            if lot.status == .sold {
-                                                Text("✓ ITEM SOLD")
-                                                    .font(MMTheme.Typography.condensed(11, weight: .heavy))
-                                                    .foregroundStyle(MMTheme.Colors.successText)
-                                            } else if lot.status == .expired {
-                                                Text("EXPIRED")
-                                                    .font(MMTheme.Typography.condensed(11, weight: .bold))
-                                                    .foregroundStyle(MMTheme.Colors.dangerText)
-                                            } else {
-                                                Text(timeRemainingString(lot.expiresAt))
-                                                    .font(MMTheme.Typography.mono(12, weight: .bold))
-                                                    .foregroundStyle(MMTheme.Colors.successText)
-                                            }
-
-                                            priceRow("Start Price", lot.startPrice)
-                                            priceRow("Current Bid", lot.currentBid ?? 0)
-                                            priceRow("Buy Now", lot.buyNowPrice, highlight: true)
-                                        }
-                                        .frame(width: 118)
-                                    }
-                                    .padding(8)
-                                    .background(MMTheme.Colors.surface.opacity(0.94))
-                                    .overlay(RoundedRectangle(cornerRadius: 2).stroke(MMTheme.Colors.border, lineWidth: 1))
-                                }
-                                .buttonStyle(.plain)
-                            }
+            if visibleListings.isEmpty {
+                Spacer()
+                Text("No matching auction lots. Tap Refresh or clear Search filters.")
+                    .font(MMTheme.Typography.condensed(14, weight: .bold))
+                    .foregroundStyle(MMTheme.Colors.textMuted)
+                Spacer()
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 12) {
+                        ForEach(visibleListings) { lot in
+                            auctionLotCard(lot)
                         }
-                        .padding(16)
                     }
+                    .padding(14)
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .sheet(isPresented: $showSearchModal) {
-            searchFilterSheet
+        .sheet(isPresented: $showSearchSheet) {
+            auctionSearchModal
         }
         .sheet(isPresented: $showSellSheet) {
-            SellPickerSheet()
-                .environmentObject(store)
-        }
-        .sheet(item: $selectedListing) { lot in
-            AuctionDetailModal(listing: lot)
-                .environmentObject(store)
+            sellItemModal
         }
     }
 
-    private func priceRow(_ label: String, _ val: Int, highlight: Bool = false) -> some View {
-        HStack {
-            Text(label)
-                .font(MMTheme.Typography.condensed(9, weight: .medium))
-                .foregroundStyle(MMTheme.Colors.textMuted)
-            Spacer()
-            Text(val.formatted())
-                .font(MMTheme.Typography.mono(10, weight: .bold))
-                .foregroundStyle(highlight ? MMTheme.Colors.warningText : MMTheme.Colors.text)
+    private func auctionLotCard(_ lot: AuctionListing) -> some View {
+        let tpl = lot.playerTemplateId.map { SeedTeamsAndPlayers.template($0) }
+        let isSeller = lot.sellerId == "local-player"
+        let nextBid = max(lot.startPrice, (lot.currentBid ?? 0) + 250)
+
+        return VStack(spacing: 8) {
+            // LED Countdown & Status Header
+            HStack {
+                Text(lot.status == .sold ? "✓ ITEM SOLD" : (lot.status == .expired ? "EXPIRED" : timeRemainingText(lot.expiresAt)))
+                    .font(MMTheme.Typography.mono(10, weight: .bold))
+                    .foregroundStyle(lot.status == .sold ? MMTheme.Colors.successText : (lot.status == .expired ? MMTheme.Colors.dangerText : MMTheme.Colors.successText))
+                Spacer()
+                if lot.highestBidderId == "local-player" {
+                    Text("WINNING")
+                        .font(MMTheme.Typography.mono(8.5, weight: .bold))
+                        .foregroundStyle(MMTheme.Colors.onSuccess)
+                        .padding(.horizontal, 4)
+                        .background(MMTheme.Colors.success)
+                }
+            }
+
+            if let tpl {
+                MMPlayerCard(template: tpl, showHighUpgrade: store.isUpgradeOverLineup(tpl))
+            }
+
+            VStack(spacing: 3) {
+                HStack {
+                    Text("CUR BID:")
+                        .font(MMTheme.Typography.condensed(10, weight: .bold))
+                        .foregroundStyle(MMTheme.Colors.textMuted)
+                    Spacer()
+                    Text((lot.currentBid ?? lot.startPrice).formatted())
+                        .font(MMTheme.Typography.mono(11, weight: .bold))
+                        .foregroundStyle(MMTheme.Colors.warningText)
+                }
+                HStack {
+                    Text("BUY NOW:")
+                        .font(MMTheme.Typography.condensed(10, weight: .bold))
+                        .foregroundStyle(MMTheme.Colors.textMuted)
+                    Spacer()
+                    Text(lot.buyNowPrice.formatted())
+                        .font(MMTheme.Typography.mono(11, weight: .bold))
+                        .foregroundStyle(MMTheme.Colors.text)
+                }
+            }
+
+            if lot.status == .active && !isSeller {
+                HStack(spacing: 6) {
+                    MMButton("BID \(nextBid.formatted())", variant: .primary, isDisabled: nextBid >= lot.buyNowPrice || store.profile.coins < nextBid) {
+                        _ = store.bidOnAuction(lot.id, amount: nextBid)
+                    }
+                    MMButton("BUY", variant: .success, isDisabled: store.profile.coins < lot.buyNowPrice) {
+                        _ = store.buyNowAuction(lot.id)
+                    }
+                }
+            } else if isSeller && lot.status != .active && !lot.sellerClaimed {
+                MMButton("CLAIM COINS", variant: .success) {
+                    store.claimAuction(lot.id)
+                }
+            } else if lot.highestBidderId == "local-player" && lot.status == .sold && !lot.winnerClaimed {
+                MMButton("CLAIM PLAYER", variant: .success) {
+                    store.claimAuction(lot.id)
+                }
+            } else {
+                Text(isSeller ? "YOUR LISTING" : lot.sellerName.uppercased())
+                    .font(MMTheme.Typography.mono(9, weight: .bold))
+                    .foregroundStyle(MMTheme.Colors.textMuted)
+            }
         }
+        .padding(10)
+        .frame(width: 196, height: 248)
+        .background(MMTheme.Colors.surfaceRaised)
+        .overlay(Rectangle().stroke(lot.status == .sold ? MMTheme.Colors.successText : MMTheme.Colors.border, lineWidth: 1.5))
     }
 
-    private func timeRemainingString(_ date: Date) -> String {
+    private func timeRemainingText(_ date: Date) -> String {
         let secs = max(0, Int(date.timeIntervalSinceNow))
-        return String(format: "%02d:%02d:%02d", secs / 3600, (secs % 3600) / 60, secs % 60)
+        let h = secs / 3600
+        let m = (secs % 3600) / 60
+        return h > 0 ? "\(h)h \(m)m" : "\(m)m \(secs % 60)s"
     }
 
-    private var searchFilterSheet: some View {
+    // S13 Dark-Styled SEARCH Filter Modal
+    private var auctionSearchModal: some View {
         VStack(spacing: 12) {
-            Text("AUCTION SEARCH FILTERS")
+            Text("SEARCH AUCTION HOUSE")
                 .font(MMTheme.Typography.condensed(18, weight: .heavy))
                 .foregroundStyle(MMTheme.Colors.text)
-            HStack(spacing: 12) {
-                TextField("Player Name", text: $searchQuery)
-                    .textFieldStyle(.roundedBorder)
-                TextField("Min OVR (e.g. 90)", text: $minOvrText)
-                    .textFieldStyle(.roundedBorder)
-                    .keyboardType(.numberPad)
-                TextField("Max Buy Now", text: $maxBinText)
-                    .textFieldStyle(.roundedBorder)
-                    .keyboardType(.numberPad)
+
+            HStack(spacing: 10) {
+                ZStack(alignment: .leading) {
+                    if queryName.isEmpty {
+                        Text("Player name (e.g. Mahomes, Vick)...")
+                            .font(MMTheme.Typography.condensed(12, weight: .medium))
+                            .foregroundStyle(MMTheme.Colors.textMuted)
+                            .padding(.horizontal, 10)
+                    }
+                    TextField("", text: $queryName)
+                        .font(MMTheme.Typography.condensed(13, weight: .bold))
+                        .foregroundStyle(MMTheme.Colors.text)
+                        .padding(.horizontal, 10)
+                        .frame(height: 36)
+                }
+                .background(MMTheme.Colors.bg)
+                .overlay(Rectangle().stroke(MMTheme.Colors.border, lineWidth: 1))
+
+                Stepper("Min OVR: \(minOvrFilter)", value: $minOvrFilter, in: 60...99, step: 2)
+                    .font(MMTheme.Typography.mono(11, weight: .bold))
+                    .foregroundStyle(MMTheme.Colors.text)
             }
-            HStack(spacing: 8) {
-                MMButton("Reset", variant: .ghost) {
-                    searchQuery = ""; filterPos = nil; filterTier = nil; minOvrText = ""; maxBinText = ""
+
+            HStack(spacing: 6) {
+                MMButton("ANY TIER", variant: tierFilter == nil ? .primary : .metallic(underline: nil)) { tierFilter = nil }
+                ForEach(MMCardTier.allCases, id: \.self) { t in
+                    MMButton(t.rawValue.uppercased(), variant: tierFilter == t ? .primary : .metallic(underline: nil)) { tierFilter = t }
                 }
-                MMButton("Apply Search", variant: .primary) {
-                    showSearchModal = false
+            }
+
+            HStack(spacing: 10) {
+                MMButton("RESET", variant: .danger) {
+                    queryName = ""
+                    minOvrFilter = 60
+                    maxBuyNowFilter = 1_000_000
+                    tierFilter = nil
                 }
+                MMButton("APPLY SEARCH", variant: .success) { showSearchSheet = false }
             }
         }
         .padding(20)
-        .background(MMTheme.Colors.surfaceRaised)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(MMTheme.Colors.surface)
+    }
+
+    // S14 Dark-Styled SELL Item Modal
+    private var sellItemModal: some View {
+        SellAuctionSheet { showSellSheet = false }
+            .environmentObject(store)
     }
 }
 
-// MARK: - S14 Bid / Buy Now / Claim Modal
-
-private struct AuctionDetailModal: View {
+private struct SellAuctionSheet: View {
     @EnvironmentObject private var store: GameStore
-    @Environment(\.dismiss) private var dismiss
-    let listing: AuctionListing
-    @State private var bidAmountText: String = ""
+    let onClose: () -> Void
 
-    var body: some View {
-        let minNextBid = max(listing.startPrice, (listing.currentBid ?? 0) + 100)
-        VStack(spacing: 14) {
-            Text(listing.itemName.uppercased())
-                .font(MMTheme.Typography.condensed(20, weight: .heavy))
-                .foregroundStyle(MMTheme.Colors.text)
-            Text("\(listing.itemOvr) OVR \(listing.itemPosition?.rawValue ?? "") · \(listing.itemTeamAbbr)")
-                .font(MMTheme.Typography.mono(11, weight: .bold))
-                .foregroundStyle(MMTheme.Colors.accentText)
+    @State private var selectedId: UUID?
+    @State private var startPriceStr = "1500"
+    @State private var buyNowStr = "3500"
+    @State private var durationHours = 4
 
-            if listing.status == .active && listing.sellerId != "local-player" {
-                HStack(spacing: 12) {
-                    TextField("Bid (\(minNextBid)+)", text: $bidAmountText)
-                        .textFieldStyle(.roundedBorder)
-                        .keyboardType(.numberPad)
-                        .frame(width: 150)
-                    MMButton("Place Bid", variant: .primary) {
-                        let amt = Int(bidAmountText) ?? minNextBid
-                        if store.bidOnAuction(listing.id, amount: amt) { dismiss() }
-                    }
-                    MMButton("Buy Now (\(listing.buyNowPrice.formatted()))", variant: .success, isDisabled: store.profile.coins < listing.buyNowPrice) {
-                        if store.buyNowAuction(listing.id) { dismiss() }
-                    }
-                }
-            } else if listing.sellerId == "local-player" && listing.status != .active && !listing.sellerClaimed {
-                let net = Int(Double(listing.currentBid ?? 0) * 0.90)
-                MMButton(listing.status == .sold ? "Claim \(net.formatted()) Coins (Net 10% Tax)" : "Return Unsold Item", variant: .success) {
-                    store.claimAuction(listing.id)
-                    dismiss()
-                }
-            } else {
-                Text("Status: \(listing.status.rawValue.uppercased())")
-                    .font(MMTheme.Typography.mono(12, weight: .bold))
-                    .foregroundStyle(MMTheme.Colors.textMuted)
-            }
-
-            Button("Close") { dismiss() }
-                .foregroundStyle(MMTheme.Colors.textMuted)
+    private var auctionables: [PlayerInstance] {
+        store.playerInstances.filter { inst in
+            inst.status == .bench && SeedTeamsAndPlayers.template(inst.templateId).isAuctionable
         }
-        .padding(22)
-        .background(MMTheme.Colors.surfaceRaised)
-        .onAppear { bidAmountText = "\(minNextBid)" }
     }
-}
-
-// MARK: - S15 Sell Picker & Post Auction Sheet (10% Tax Calculator)
-
-private struct SellPickerSheet: View {
-    @EnvironmentObject private var store: GameStore
-    @Environment(\.dismiss) private var dismiss
-    @State private var selectedPlayer: PlayerInstance?
 
     var body: some View {
-        let sellable = store.playerInstances.filter {
-            $0.status == .bench && SeedTeamsAndPlayers.template($0.templateId).isAuctionable
-        }
-
         VStack(spacing: 12) {
             HStack {
-                Text("SELECT BENCH ITEM TO POST")
+                Text("SELL ON AUCTION HOUSE (10% TAX)")
                     .font(MMTheme.Typography.condensed(18, weight: .heavy))
                     .foregroundStyle(MMTheme.Colors.text)
                 Spacer()
-                Button("Close") { dismiss() }
+                MMButton("CLOSE", variant: .metallic(underline: nil)) { onClose() }
             }
-            if sellable.isEmpty {
-                Text("No auctionable bench players available. Non-auctionable Masters/Starters cannot be listed.")
-                    .font(MMTheme.Typography.condensed(13))
+
+            if auctionables.isEmpty {
+                Spacer()
+                Text("No auctionable bench players available. Open packs or unequip bench items.")
+                    .font(MMTheme.Typography.condensed(13, weight: .medium))
                     .foregroundStyle(MMTheme.Colors.textMuted)
+                Spacer()
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 10) {
-                        ForEach(sellable) { inst in
+                        ForEach(auctionables) { inst in
                             let tpl = SeedTeamsAndPlayers.template(inst.templateId)
-                            Button { selectedPlayer = inst } label: {
-                                MMPlayerCard(firstName: tpl.firstName, lastName: tpl.lastName, position: tpl.position.rawValue, ovr: tpl.baseOvr, tier: tpl.tier)
-                            }
-                            .buttonStyle(.plain)
+                            MMPlayerCard(template: tpl)
+                                .overlay(RoundedRectangle(cornerRadius: 2).stroke(selectedId == inst.id ? MMTheme.Colors.warningText : .clear, lineWidth: 2.5))
+                                .onTapGesture { selectedId = inst.id }
+                        }
+                    }
+                }
+
+                HStack(spacing: 12) {
+                    darkField("Start Bid", text: $startPriceStr)
+                    darkField("Buy Now", text: $buyNowStr)
+                    ForEach([4, 12, 24], id: \.self) { hrs in
+                        MMButton("\(hrs)H", variant: durationHours == hrs ? .primary : .metallic(underline: nil)) {
+                            durationHours = hrs
+                        }
+                    }
+                    let bin = Int(buyNowStr) ?? 0
+                    MMButton("POST (NET \(Int(Double(bin) * 0.9).formatted()))", variant: .success, isDisabled: selectedId == nil) {
+                        guard let pid = selectedId,
+                              let s = Int(startPriceStr),
+                              let b = Int(buyNowStr) else { return }
+                        if store.postAuction(playerId: pid, startPrice: s, buyNowPrice: b, durationHours: durationHours) {
+                            onClose()
                         }
                     }
                 }
             }
         }
         .padding(18)
-        .background(MMTheme.Colors.surfaceRaised)
-        .sheet(item: $selectedPlayer) { inst in
-            PostAuctionSheet(playerInstance: inst) {
-                selectedPlayer = nil
-                dismiss()
-            }
-            .environmentObject(store)
-        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(MMTheme.Colors.surface)
     }
-}
 
-public struct PostAuctionSheet: View {
-    @EnvironmentObject private var store: GameStore
-    @Environment(\.dismiss) private var dismiss
-    let playerInstance: PlayerInstance
-    let onPosted: () -> Void
-
-    @State private var startPriceText: String = "5000"
-    @State private var binPriceText: String = "10000"
-    @State private var durationHours: Int = 4
-    @State private var validationError: String?
-
-    public var body: some View {
-        let tpl = SeedTeamsAndPlayers.template(playerInstance.templateId)
-        let binVal = Int(binPriceText) ?? 0
-        let netAfterTax = Int(Double(binVal) * 0.90)
-
-        VStack(spacing: 12) {
-            Text("POST AUCTION: \(tpl.fullName.uppercased())")
-                .font(MMTheme.Typography.condensed(18, weight: .heavy))
+    private func darkField(_ title: String, text: Binding<String>) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title.uppercased())
+                .font(MMTheme.Typography.condensed(9, weight: .bold))
+                .foregroundStyle(MMTheme.Colors.textMuted)
+            TextField("", text: text)
+                .font(MMTheme.Typography.mono(12, weight: .bold))
                 .foregroundStyle(MMTheme.Colors.text)
-
-            HStack(spacing: 12) {
-                TextField("Start Price", text: $startPriceText)
-                    .textFieldStyle(.roundedBorder)
-                    .keyboardType(.numberPad)
-                TextField("Buy Now Price", text: $binPriceText)
-                    .textFieldStyle(.roundedBorder)
-                    .keyboardType(.numberPad)
-                Picker("Duration", selection: $durationHours) {
-                    Text("4h").tag(4)
-                    Text("8h").tag(8)
-                    Text("12h").tag(12)
-                    Text("24h").tag(24)
-                }
-                .pickerStyle(.segmented)
-            }
-
-            Text("10% Market Tax applies on sale · Net BIN Payout: \(netAfterTax.formatted()) Coins")
-                .font(MMTheme.Typography.mono(10, weight: .bold))
-                .foregroundStyle(MMTheme.Colors.warningText)
-
-            if let err = validationError {
-                Text(err)
-                    .font(MMTheme.Typography.mono(10, weight: .bold))
-                    .foregroundStyle(MMTheme.Colors.dangerText)
-            }
-
-            HStack(spacing: 12) {
-                MMButton("Cancel", variant: .ghost) { dismiss() }
-                MMButton("Post Listing", variant: .success) {
-                    let s = Int(startPriceText) ?? 0
-                    let b = Int(binPriceText) ?? 0
-                    guard tpl.isAuctionable else { validationError = "Item is non-auctionable."; return }
-                    guard s >= 100 && b > s else { validationError = "Buy Now must exceed Start Price (min 100)."; return }
-                    if store.postAuction(playerId: playerInstance.id, startPrice: s, buyNowPrice: b, durationHours: durationHours) {
-                        onPosted()
-                    }
-                }
-            }
+                .padding(.horizontal, 8)
+                .frame(width: 96, height: 32)
+                .background(MMTheme.Colors.bg)
+                .overlay(Rectangle().stroke(MMTheme.Colors.border, lineWidth: 1))
         }
-        .padding(20)
-        .background(MMTheme.Colors.surfaceRaised)
     }
 }

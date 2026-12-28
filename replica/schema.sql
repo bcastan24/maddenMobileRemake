@@ -36,6 +36,8 @@ create table team_identities (
   division text not null check (division in ('North', 'South', 'East', 'West')),
   primary_color text not null,
   secondary_color text not null,
+  logo_asset_key text not null default '',
+  helmet_asset_key text not null default '',
   stadium_name text not null,
   playbook_style text not null default 'balanced',
   created_at timestamptz not null default now(),
@@ -54,6 +56,8 @@ create table player_templates (
     'DE', 'DT', 'OLB', 'MLB', 'CB', 'S', 'K', 'P', 'KR', 'PR'
   )),
   program_name text not null default 'Base',
+  era text not null default 'current_2026' check (era in ('current_2026', 'classic_2015', 'retro_legend', 'themed_program')),
+  jersey_number integer not null default 0 check (jersey_number between 0 and 99),
   tier text not null check (tier in ('bronze', 'silver', 'gold', 'elite', 'master')),
   base_ovr integer not null check (base_ovr between 40 and 99),
   is_auctionable boolean not null default true,
@@ -62,6 +66,8 @@ create table player_templates (
   boost_amount integer not null default 0,
   boost_scope text check (boost_scope in ('none', 'self', 'position', 'team')) not null default 'none',
   art_variant text not null default 'base',
+  portrait_asset_key text not null default '',
+  headshot_url text,
   -- 28 MM15/MM16 attributes: spd, str, agi, acc, awr, cat, cit, rte, thp, tha,
   -- tas, tam, tad, trk, elu, bcv, pbk, rbk, tak, htp, pwm, fnm, bsh, mcv, zcv, prs, kpw, kac
   stats jsonb not null default '{}',
@@ -76,6 +82,7 @@ create table collectible_templates (
   id uuid primary key default gen_random_uuid(),
   title text not null,
   description text not null default '',
+  banner_art_key text not null default 'default_set',
   category text not null check (category in ('trophy', 'promo', 'domination', 'master', 'quicksell', 'h2h_collectible', 'season_collectible')),
   tier text not null check (tier in ('bronze', 'silver', 'gold', 'elite', 'special')),
   program_name text not null default 'Core',
@@ -93,7 +100,10 @@ create table pack_definitions (
   slug text not null unique,
   title text not null,
   description text not null default '',
+  banner_art_key text not null default 'default_set',
   category text not null check (category in ('featured', 'packs', 'bundles', 'reward', 'starter')),
+  ribbon_tag text,
+  banner_art_key text not null default 'pro_pack',
   cost_coins bigint check (cost_coins is null or cost_coins >= 0),
   cost_cash integer check (cost_cash is null or cost_cash >= 0),
   -- JSON array of slot specs: [{kind:'player'|'collectible', min_tier, max_tier, count, weights}]
@@ -131,8 +141,8 @@ create table user_profiles (
   uid_display text not null unique,
   display_name text not null,
   avatar_team_id uuid references team_identities(id) on delete set null,
-  onboarding_step text not null default 'pick_team'
-    check (onboarding_step in ('pick_team', 'starter_pack', 'intro_drill', 'complete')),
+  onboarding_step text not null default 'enter_name'
+    check (onboarding_step in ('enter_name', 'pick_team', 'starter_pack', 'intro_drill', 'complete')),
   level integer not null default 1 check (level between 1 and 50),
   xp bigint not null default 0 check (xp >= 0),
   stamina_current integer not null default 20 check (stamina_current >= 0),
@@ -235,6 +245,7 @@ create table set_definitions (
   category text not null check (category in ('upgrades', 'team_sets', 'legends', 'live_events', 'seasonal', 'mobile_master')),
   title text not null,
   description text not null default '',
+  banner_art_key text not null default 'default_set',
   -- Array of slot specs: [{slot_index, label, kind:'player'|'collectible', tier, category, template_id}]
   requirements jsonb not null,
   reward_pack_id uuid references pack_definitions(id) on delete restrict,
@@ -289,10 +300,15 @@ create table live_events (
   id uuid primary key default gen_random_uuid(),
   title text not null,
   description text not null default '',
+  banner_art_key text not null default 'default_set',
   program_name text not null default 'Daily Warmup',
   map_x numeric(5,2) not null check (map_x between 0 and 100),
   map_y numeric(5,2) not null check (map_y between 0 and 100),
   stamina_cost integer not null check (stamina_cost >= 0),
+  min_level integer not null default 1 check (min_level >= 1),
+  star_rating numeric(2,1) not null default 2.5,
+  is_repeatable boolean not null default true,
+  banner_art_key text not null default 'default_event',
   challenge_type text not null check (challenge_type in (
     'passing_drill', 'rushing_drill', 'oklahoma', 'comeback', 'full_quarter', 'fg_drill'
   )),
