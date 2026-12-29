@@ -13,9 +13,6 @@ jobs:
     name: Export Godot iOS & Package Unsigned IPA
     runs-on: macos-latest
 
-    env:
-      GODOT_VERSION: "4.4"
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -44,11 +41,17 @@ jobs:
             cp -R /tmp/templates_ext/templates/* "$GODOT_DIR/"
           fi
 
-      - name: Import Godot Resources & Export Xcode Project
+      - name: Import Godot Resources & Generate Xcode Project + .pck
         working-directory: godot/GridironClassic
         run: |
-          /Applications/Godot.app/Contents/MacOS/Godot --headless --import --quit
-          /Applications/Godot.app/Contents/MacOS/Godot --headless --export-release "iOS" build/ios/GridironClassic.xcodeproj
+          /Applications/Godot.app/Contents/MacOS/Godot --headless --import --quit || true
+          # Godot 4 iOS export packs all assets into .pck and generates the Xcode project before attempting Apple signing.
+          # Since unsigned CI runners have no Apple provisioning profile, allow Godot's post-generate xcodebuild step to exit non-zero,
+          # then assert the generated .xcodeproj and .pck exist and archive unsigned below.
+          /Applications/Godot.app/Contents/MacOS/Godot --headless --export-release "iOS" build/ios/GridironClassic.xcodeproj || true
+          ls -la build/ios
+          test -f build/ios/GridironClassic.xcodeproj/project.pbxproj
+          test -f build/ios/GridironClassic.pck
 
       - name: Archive Unsigned iOS Build
         working-directory: godot/GridironClassic/build/ios
@@ -62,12 +65,16 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_STYLE=Manual \
+            DEVELOPMENT_TEAM="" \
+            PROVISIONING_PROFILE_SPECIFIER="" \
             AD_HOC_CODE_SIGNING_ALLOWED=YES
 
       - name: Package Unsigned IPA for Sideloadly
         run: |
           mkdir -p "$RUNNER_TEMP/ipa_build/Payload"
           cp -R "$RUNNER_TEMP/GridironClassic.xcarchive/Products/Applications/GridironClassic.app" "$RUNNER_TEMP/ipa_build/Payload/"
+          ls -lh "$RUNNER_TEMP/ipa_build/Payload/GridironClassic.app"
           cd "$RUNNER_TEMP/ipa_build"
           zip -qry "$GITHUB_WORKSPACE/GridironClassic-unsigned.ipa" Payload
           ls -lh "$GITHUB_WORKSPACE/GridironClassic-unsigned.ipa"
