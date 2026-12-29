@@ -1,0 +1,835 @@
+extends Node
+
+signal state_changed
+signal toast_emitted(title: String, body: String, is_warning: bool)
+signal level_up_triggered(new_level: int)
+signal pack_reveal_ready(pack_title: String, items: Array)
+
+const SAVE_PATH := "user://gridiron_save_v2.json"
+const CATALOG_PATH := "res://data/seed_catalog.json"
+
+const LINEUP_SLOTS := {
+	"offense": ["QB", "HB", "FB_FLEX", "WR1", "WR2", "TE", "WR_TE_FLEX", "OT1", "OT2", "OG1", "OG2", "C"],
+	"defense": ["DE1", "DE2", "DT1", "DT2", "OLB1", "OLB2", "MLB1", "MLB_FLEX", "CB1", "CB2", "NICKEL", "DIME", "FS", "SS"],
+	"special": ["K", "P", "KR", "PR"],
+}
+
+var teams: Array = []
+var team_by_abbr: Dictionary = {}
+var players: Array = []
+var player_by_id: Dictionary = {}
+var collectibles: Array = []
+var collectible_by_id: Dictionary = {}
+var packs: Array = []
+var sets: Array = []
+var live_events: Array = []
+var plays: Array = []
+
+var is_authenticated: bool = false
+var profile: Dictionary = {}
+var player_instances: Array = []
+var lineup_slots: Dictionary = {}
+var computed_ovr: Dictionary = {"team": 61, "off": 61, "def": 61, "st": 61, "boosts": []}
+var collectibles_inv: Dictionary = {}
+var set_progress: Dictionary = {}
+var completed_event_ids: Array = []
+var auction_listings: Array = []
+var gameplan_play_ids: Array = []
+var h2h_matches: Array = []
+var season_campaign: Dictionary = {}
+var league: Dictionary = {}
+var inbox: Array = []
+var achievements: Array = []
+
+var _stamina_accum: float = 0.0
+
+func _ready() -> void:
+	_load_catalog()
+	if not _load_save():
+		_init_default_state()
+		_seed_marketplace_and_inbox()
+		save_game()
+	AudioFX.sfx_volume = float(profile.get("prefs", {}).get("sfxVolume", 0.85))
+	AudioFX.crowd_volume = float(profile.get("prefs", {}).get("crowdVolume", 0.55))
+
+func _process(delta: float) -> void:
+	_stamina_accum += delta
+	if _stamina_accum >= 1.0:
+		_stamina_accum -= 1.0
+		_refresh_stamina_clock()
+
+func _load_catalog() -> void:
+	var f = FileAccess.open(CATALOG_PATH, FileAccess.READ)
+	if not f:
+		push_error("Missing seed_catalog.json")
+		return
+	var parsed = JSON.parse_string(f.get_as_text())
+	f.close()
+	if not (parsed is Dictionary):
+		return
+	teams = parsed.get("teams", [])
+	for t in teams:
+		team_by_abbr[t["abbr"]] = t
+	players = parsed.get("players", [])
+	for p in players:
+		player_by_id[p["id"]] = p
+	collectibles = parsed.get("collectibles", [])
+	for c in collectibles:
+		collectible_by_id[c["id"]] = c
+	packs = parsed.get("packs", [])
+	sets = parsed.get("sets", [])
+	live_events = parsed.get("liveEvents", [])
+	plays = parsed.get("plays", [])
+	achievements = parsed.get("achievements", []).duplicate(true)
+
+func _init_default_state() -> void:
+	var now_sec := int(Time.get_unix_time_from_system())
+	profile = {
+		"uid": str(randi_range(100000000, 999999999)),
+		"displayName": "GRIDIRON_16",
+		"favoriteTeam": "KC",
+		"provider": "Guest",
+		"onboardingStep": "enterName", # enterName | pickTeam | starterPack | introDrill | complete
+		"level": 1,
+		"xp": 0,
+		"stamina": 20,
+		"staminaMax": 20,
+		"staminaUpdatedAt": now_sec,
+		"coins": 25000,
+		"cash": 350,
+		"fans": 0,
+		"prefs": {"useSkillBtn": true, "autoSprint": true, "cameraWide": true, "sfxVolume": 0.85, "crowdVolume": 0.55},
+	}
+
+func _seed_marketplace_and_inbox() -> void:
+	inbox = [
+		{"id": "inb_1", "title": "Welcome to Gridiron 16!", "body": "Claim your kickoff Coins and Madden Cash to rip Pro Packs or bid on the Auction House.", "coins": 5000, "cash": 100, "claimed": false, "newsOnly": false},
+		{"id": "inb_2", "title": "3D Engine & All-Era Rosters Active", "body": "32 NFL Teams, 2025-26 Stars, 2015-16 Classics, and Retro Legends are bundled offline.", "coins": 0, "cash": 0, "claimed": true, "newsOnly": true},
+	]
+	refresh_auction_market()
+
+func save_game() -> void:
+	var data := {
+		"profile": profile,
+		"player_instances": player_instances,
+		"lineup_slots": lineup_slots,
+		"collectibles_inv": collectibles_inv,
+		"set_progress": set_progress,
+		"completed_event_ids": completed_event_ids,
+		"auction_listings": auction_listings,
+		"gameplan_play_ids": gameplan_play_ids,
+		"h2h_matches": h2h_matches,
+		"season_campaign": season_campaign,
+		"league": league,
+		"inbox": inbox,
+		"achievements": achievements,
+	}
+	var f = FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	if f:
+		f.store_string(JSON.stringify(data))
+		f.close()
+
+func _load_save() -> bool:
+	if not FileAccess.file_exists(SAVE_PATH):
+		return false
+	var f = FileAccess.open(SAVE_PATH, FileAccess.READ)
+	if not f:
+		return false
+	var parsed = JSON.parse_string(f.get_as_text())
+	f.close()
+	if not (parsed is Dictionary):
+		return false
+	profile = parsed.get("profile", profile)
+	player_instances = parsed.get("player_instances", [])
+	lineup_slots = parsed.get("lineup_slots", {})
+	collectibles_inv = parsed.get("collectibles_inv", {})
+	set_progress = parsed.get("set_progress", {})
+	completed_event_ids = parsed.get("completed_event_ids", [])
+	auction_listings = parsed.get("auction_listings", [])
+	gameplan_play_ids = parsed.get("gameplan_play_ids", [])
+	h2h_matches = parsed.get("h2h_matches", [])
+	season_campaign = parsed.get("season_campaign", {})
+	league = parsed.get("league", {})
+	inbox = parsed.get("inbox", [])
+	achievements = parsed.get("achievements", achievements)
+	recompute_ovr()
+	return true
+
+# --- Auth & Onboarding ---
+func sign_in(provider: String) -> void:
+	profile["provider"] = provider
+	if provider == "Linked":
+		profile["coins"] = int(profile["coins"]) + 250
+	is_authenticated = true
+	save_game()
+	state_changed.emit()
+
+func set_display_name(raw_name: String) -> void:
+	var clean := raw_name.strip_edges().substr(0, 14).to_upper()
+	profile["displayName"] = "GRIDIRON_16" if clean.is_empty() else clean
+	if profile["onboardingStep"] == "enterName":
+		profile["onboardingStep"] = "pickTeam"
+	save_game()
+	state_changed.emit()
+
+func select_favorite_team(abbr: String) -> void:
+	profile["favoriteTeam"] = abbr
+	_seed_starter_roster()
+	profile["onboardingStep"] = "starterPack"
+	save_game()
+	state_changed.emit()
+
+func complete_starter_pack() -> void:
+	var items: Array = open_pack("pack_starter", false, true)
+	profile["onboardingStep"] = "introDrill"
+	save_game()
+	state_changed.emit()
+	pack_reveal_ready.emit("Welcome Pack", items)
+
+func complete_tutorial_drill() -> void:
+	profile["onboardingStep"] = "complete"
+	award_rewards(2500, 0, 150)
+	save_game()
+	state_changed.emit()
+
+func _seed_starter_roster() -> void:
+	if not player_instances.is_empty():
+		return
+	var starters := {
+		"QB": "b_qb_1", "HB": "b_hb_1", "FB_FLEX": "b_fb_1", "WR1": "b_wr_1", "WR2": "b_wr_2",
+		"TE": "b_te_1", "WR_TE_FLEX": "b_te_1", "OT1": "b_ot_1", "OT2": "b_ot_1",
+		"OG1": "b_og_1", "OG2": "b_og_1", "C": "b_c_1",
+		"DE1": "b_de_1", "DE2": "b_de_1", "DT1": "b_dt_1", "DT2": "b_dt_1",
+		"OLB1": "b_olb_1", "OLB2": "b_olb_1", "MLB1": "b_mlb_1", "MLB_FLEX": "b_mlb_1",
+		"CB1": "b_cb_1", "CB2": "b_cb_1", "NICKEL": "b_cb_1", "DIME": "b_cb_1",
+		"FS": "b_s_1", "SS": "b_s_1", "K": "b_k_1", "P": "b_p_1", "KR": "b_kr_1", "PR": "b_pr_1"
+	}
+	for slot in starters.keys():
+		var uid := "inst_%s_%d" % [slot, randi()]
+		player_instances.append({"id": uid, "templateId": starters[slot], "status": "roster"})
+		lineup_slots[slot] = uid
+	recompute_ovr()
+
+# --- Stamina & Progression ---
+func _refresh_stamina_clock() -> void:
+	var cur := int(profile.get("stamina", 20))
+	var mx := int(profile.get("staminaMax", 20))
+	var now_sec := int(Time.get_unix_time_from_system())
+	if cur >= mx:
+		profile["staminaUpdatedAt"] = now_sec
+		return
+	var elapsed := now_sec - int(profile.get("staminaUpdatedAt", now_sec))
+	if elapsed >= 600:
+		var gained := mini(mx - cur, int(elapsed / 600))
+		profile["stamina"] = cur + gained
+		profile["staminaUpdatedAt"] = int(profile["staminaUpdatedAt"]) + gained * 600
+		save_game()
+		state_changed.emit()
+
+func stamina_timer_text() -> String:
+	var cur := int(profile.get("stamina", 20))
+	var mx := int(profile.get("staminaMax", 20))
+	if cur >= mx:
+		return "FULL"
+	var rem := maxi(0, 600 - (int(Time.get_unix_time_from_system()) - int(profile.get("staminaUpdatedAt", 0))))
+	return "%d:%02d" % [int(rem / 60), rem % 60]
+
+func spend_stamina(cost: int) -> bool:
+	if int(profile.get("stamina", 0)) < cost:
+		toast_emitted.emit("Low Stamina", "Need %d Stamina. Tap + to refill for 100 Cash." % cost, true)
+		return false
+	profile["stamina"] = int(profile["stamina"]) - cost
+	save_game()
+	state_changed.emit()
+	return true
+
+func refill_stamina_cash() -> bool:
+	if int(profile.get("cash", 0)) < 100:
+		toast_emitted.emit("Not Enough Cash", "Need 100 Madden Cash to refill.", true)
+		return false
+	profile["cash"] = int(profile["cash"]) - 100
+	profile["stamina"] = int(profile["staminaMax"])
+	AudioFX.play_sfx("cheer")
+	save_game()
+	state_changed.emit()
+	return true
+
+func award_rewards(coins: int = 0, cash: int = 0, xp: int = 0, collectible_id: String = "", player_tpl_id: String = "") -> void:
+	profile["coins"] = int(profile["coins"]) + coins
+	profile["cash"] = int(profile["cash"]) + cash
+	profile["xp"] = int(profile["xp"]) + xp
+	if not collectible_id.is_empty():
+		collectibles_inv[collectible_id] = int(collectibles_inv.get(collectible_id, 0)) + 1
+	if not player_tpl_id.is_empty():
+		player_instances.append({"id": "inst_%d_%d" % [Time.get_ticks_msec(), randi()], "templateId": player_tpl_id, "status": "bench"})
+
+	var next_xp := int(profile["level"]) * 250 + 250
+	while int(profile["xp"]) >= next_xp:
+		profile["xp"] = int(profile["xp"]) - next_xp
+		profile["level"] = int(profile["level"]) + 1
+		profile["staminaMax"] = mini(50, 19 + int(profile["level"]))
+		profile["stamina"] = profile["staminaMax"]
+		profile["coins"] = int(profile["coins"]) + 1000
+		level_up_triggered.emit(int(profile["level"]))
+		next_xp = int(profile["level"]) * 250 + 250
+
+	save_game()
+	state_changed.emit()
+
+# --- Lineup & OVR Boost Engine ---
+func get_instance(inst_id: String) -> Dictionary:
+	for inst in player_instances:
+		if inst["id"] == inst_id:
+			return inst
+	return {}
+
+func slot_accepts(slot_key: String, pos: String) -> bool:
+	match slot_key:
+		"QB": return pos == "QB"
+		"HB": return pos == "HB"
+		"FB_FLEX": return pos in ["HB", "FB"]
+		"WR1", "WR2": return pos == "WR"
+		"TE": return pos == "TE"
+		"WR_TE_FLEX": return pos in ["WR", "TE"]
+		"OT1", "OT2": return pos == "OT"
+		"OG1", "OG2": return pos == "OG"
+		"C": return pos == "C"
+		"DE1", "DE2": return pos == "DE"
+		"DT1", "DT2": return pos == "DT"
+		"OLB1", "OLB2": return pos == "OLB"
+		"MLB1", "MLB_FLEX": return pos in ["MLB", "OLB"]
+		"CB1", "CB2", "NICKEL", "DIME": return pos == "CB"
+		"FS", "SS": return pos == "S"
+		"K": return pos == "K"
+		"P": return pos == "P"
+		"KR": return pos in ["KR", "WR", "HB"]
+		"PR": return pos in ["PR", "WR", "CB"]
+	return false
+
+func recompute_ovr() -> void:
+	var team_boosts: Dictionary = {}
+	var boost_list: Array = []
+	for slot in lineup_slots.keys():
+		var inst := get_instance(lineup_slots[slot])
+		if inst.is_empty(): continue
+		var tpl: Dictionary = player_by_id.get(inst["templateId"], {})
+		var bstat = tpl.get("boostStat")
+		var bamt := int(tpl.get("boostAmount", 0))
+		if bstat != null and bamt > 0:
+			team_boosts[bstat] = int(team_boosts.get(bstat, 0)) + bamt
+			boost_list.append({"stat": bstat, "amt": bamt, "src": tpl.get("lastName", "")})
+
+	var sums := {"offense": [0, 0], "defense": [0, 0], "special": [0, 0]}
+	var eff := {}
+	for unit in LINEUP_SLOTS.keys():
+		for slot in LINEUP_SLOTS[unit]:
+			var inst := get_instance(lineup_slots.get(slot, ""))
+			if inst.is_empty(): continue
+			var tpl: Dictionary = player_by_id.get(inst["templateId"], {})
+			var extra := 0.0
+			var pstats: Dictionary = tpl.get("stats", {})
+			for bs in team_boosts.keys():
+				var base_v := int(pstats.get(bs, 60))
+				var delta := mini(99, base_v + int(team_boosts[bs])) - base_v
+				extra += float(maxi(0, delta)) * (0.35 if bs in ["AWR", "SPD", "STR"] else 0.22)
+			var val := mini(99, int(tpl.get("baseOvr", 60)) + int(round(extra)))
+			eff[slot] = val
+			sums[unit][0] += val
+			sums[unit][1] += 1
+
+	var off_ovr := int(round(float(sums["offense"][0]) / maxf(1.0, float(sums["offense"][1]))))
+	var def_ovr := int(round(float(sums["defense"][0]) / maxf(1.0, float(sums["defense"][1]))))
+	var st_ovr  := int(round(float(sums["special"][0]) / maxf(1.0, float(sums["special"][1]))))
+	computed_ovr = {
+		"team": int(round((off_ovr * 0.44) + (def_ovr * 0.44) + (st_ovr * 0.12))),
+		"off": off_ovr, "def": def_ovr, "st": st_ovr,
+		"eff": eff, "boosts": boost_list
+	}
+
+func update_best_lineup() -> void:
+	for i in range(player_instances.size()):
+		if player_instances[i]["status"] == "roster":
+			player_instances[i]["status"] = "bench"
+	lineup_slots.clear()
+
+	var all_slots := []
+	all_slots.append_array(LINEUP_SLOTS["offense"])
+	all_slots.append_array(LINEUP_SLOTS["defense"])
+	all_slots.append_array(LINEUP_SLOTS["special"])
+
+	var used := {}
+	for slot in all_slots:
+		var best_idx := -1
+		var best_ovr := -1
+		for i in range(player_instances.size()):
+			var inst: Dictionary = player_instances[i]
+			if inst["status"] != "bench" or used.has(inst["id"]):
+				continue
+			var tpl: Dictionary = player_by_id.get(inst["templateId"], {})
+			if not slot_accepts(slot, tpl.get("position", "")):
+				continue
+			if int(tpl.get("baseOvr", 0)) > best_ovr:
+				best_ovr = int(tpl.get("baseOvr", 0))
+				best_idx = i
+		if best_idx >= 0:
+			player_instances[best_idx]["status"] = "roster"
+			var pid: String = player_instances[best_idx]["id"]
+			used[pid] = true
+			lineup_slots[slot] = pid
+
+	recompute_ovr()
+	save_game()
+	toast_emitted.emit("Best Lineup Updated", "Team OVR is now %d!" % computed_ovr["team"], false)
+	state_changed.emit()
+
+func swap_lineup_slot(slot_key: String, new_inst_id: String) -> void:
+	var old_id: String = lineup_slots.get(slot_key, "")
+	for i in range(player_instances.size()):
+		if player_instances[i]["id"] == old_id:
+			player_instances[i]["status"] = "bench"
+		elif player_instances[i]["id"] == new_inst_id:
+			player_instances[i]["status"] = "roster"
+			lineup_slots[slot_key] = new_inst_id
+	recompute_ovr()
+	save_game()
+	state_changed.emit()
+
+func is_upgrade_over_lineup(tpl: Dictionary) -> bool:
+	var pos: String = tpl.get("position", "")
+	var new_ovr := int(tpl.get("baseOvr", 0))
+	for unit in LINEUP_SLOTS.keys():
+		for slot in LINEUP_SLOTS[unit]:
+			if slot_accepts(slot, pos):
+				var cur := get_instance(lineup_slots.get(slot, ""))
+				if cur.is_empty(): return true
+				var cur_tpl: Dictionary = player_by_id.get(cur["templateId"], {})
+				if new_ovr > int(cur_tpl.get("baseOvr", 0)): return true
+	return false
+
+func quicksell_items(player_ids: Array, col_ids: Array) -> int:
+	var total := 0
+	for i in range(player_instances.size()):
+		if player_instances[i]["id"] in player_ids and player_instances[i]["status"] == "bench":
+			var tpl: Dictionary = player_by_id.get(player_instances[i]["templateId"], {})
+			total += int(tpl.get("quicksellCoins", 100))
+			player_instances[i]["status"] = "quicksold"
+	for cid in col_ids:
+		var qty := int(collectibles_inv.get(cid, 0))
+		if qty > 0:
+			collectibles_inv[cid] = qty - 1
+			total += int(collectible_by_id.get(cid, {}).get("quicksellCoins", 100))
+	if total > 0:
+		profile["coins"] = int(profile["coins"]) + total
+		toast_emitted.emit("Quicksold", "Earned %d Coins." % total, false)
+	save_game()
+	state_changed.emit()
+	return total
+
+# --- Packs ---
+func open_pack(pack_id: String, use_cash: bool, free: bool = false) -> Array:
+	var pack_def: Dictionary = packs[1]
+	for p in packs:
+		if p["id"] == pack_id:
+			pack_def = p
+			break
+	if not free:
+		if use_cash:
+			var cc := int(pack_def.get("costCash", 0))
+			if cc <= 0 or int(profile["cash"]) < cc: return []
+			profile["cash"] = int(profile["cash"]) - cc
+		else:
+			var co := int(pack_def.get("costCoins", 0))
+			if co <= 0 or int(profile["coins"]) < co: return []
+			profile["coins"] = int(profile["coins"]) - co
+
+	var era: String = pack_def.get("eraFilter", "")
+	var era_pool := players.filter(func(x): return era.is_empty() or x["era"] == era)
+	var elites := era_pool.filter(func(x): return x["tier"] in ["elite", "master"])
+	var golds := players.filter(func(x): return x["tier"] == "gold")
+	var silvers := players.filter(func(x): return x["tier"] == "silver")
+	var bronzes := players.filter(func(x): return x["tier"] == "bronze")
+
+	var pulled: Array = []
+	if pack_def.get("guaranteedElite", false) and not elites.is_empty():
+		var pick = elites[randi() % elites.size()]
+		var inst := {"id": "inst_%d_%d" % [Time.get_ticks_msec(), randi()], "templateId": pick["id"], "status": "bench"}
+		player_instances.append(inst)
+		pulled.append({"kind": "player", "inst": inst, "tpl": pick})
+
+	for _g in range(int(pack_def.get("guaranteedGoldCount", 0))):
+		var pool = elites if (randf() < 0.14 and not elites.is_empty()) else golds
+		if not pool.is_empty():
+			var pick = pool[randi() % pool.size()]
+			var inst := {"id": "inst_%d_%d" % [Time.get_ticks_msec(), randi()], "templateId": pick["id"], "status": "bench"}
+			player_instances.append(inst)
+			pulled.append({"kind": "player", "inst": inst, "tpl": pick})
+
+	while pulled.size() < int(pack_def.get("cardCount", 5)):
+		var r := randf()
+		var pool = elites if r < 0.05 else (golds if r < 0.25 else (silvers if r < 0.65 else bronzes))
+		if pool.is_empty(): pool = silvers
+		var pick = pool[randi() % pool.size()]
+		var inst := {"id": "inst_%d_%d" % [Time.get_ticks_msec(), randi()], "templateId": pick["id"], "status": "bench"}
+		player_instances.append(inst)
+		pulled.append({"kind": "player", "inst": inst, "tpl": pick})
+
+	for _t in range(int(pack_def.get("trophyCount", 0))):
+		var r2 := randf()
+		var tid := "trophy_elite" if r2 < 0.10 else ("trophy_gold" if r2 < 0.34 else ("trophy_silver" if r2 < 0.68 else "trophy_bronze"))
+		collectibles_inv[tid] = int(collectibles_inv.get(tid, 0)) + 1
+		pulled.append({"kind": "collectible", "templateId": tid})
+
+	_inc_achievement("daily_pack", 1)
+	AudioFX.play_sfx("pack_rip")
+	save_game()
+	state_changed.emit()
+	return pulled
+
+# --- Sets ---
+func slot_set_item(set_def: Dictionary, slot_idx: int) -> bool:
+	var sid: String = set_def["id"]
+	var prog: Dictionary = set_progress.get(sid, {"slots": {}, "done": 0})
+	if not set_def.get("isRepeatable", true) and int(prog["done"]) > 0:
+		return false
+	if prog["slots"].has(str(slot_idx)):
+		return false
+	if set_def["reqKind"] == "collectible":
+		var cid: String = set_def["reqId"]
+		if int(collectibles_inv.get(cid, 0)) > 0:
+			collectibles_inv[cid] = int(collectibles_inv[cid]) - 1
+			prog["slots"][str(slot_idx)] = {"kind": "collectible", "id": cid}
+			set_progress[sid] = prog
+			save_game()
+			state_changed.emit()
+			return true
+	else:
+		var req_tier: String = set_def["reqTier"]
+		for i in range(player_instances.size()):
+			var inst: Dictionary = player_instances[i]
+			if inst["status"] == "bench" and player_by_id.get(inst["templateId"], {}).get("tier") == req_tier:
+				player_instances[i]["status"] = "setLocked"
+				prog["slots"][str(slot_idx)] = {"kind": "player", "id": inst["id"]}
+				set_progress[sid] = prog
+				save_game()
+				state_changed.emit()
+				return true
+	return false
+
+func auto_add_set(set_def: Dictionary) -> void:
+	for idx in range(1, int(set_def["reqCount"]) + 1):
+		slot_set_item(set_def, idx)
+
+func unslot_set(set_def: Dictionary, slot_idx: int) -> void:
+	var sid: String = set_def["id"]
+	var prog: Dictionary = set_progress.get(sid, {"slots": {}, "done": 0})
+	var key := str(slot_idx)
+	if not prog["slots"].has(key): return
+	var item = prog["slots"][key]
+	if item["kind"] == "collectible":
+		collectibles_inv[item["id"]] = int(collectibles_inv.get(item["id"], 0)) + 1
+	else:
+		for i in range(player_instances.size()):
+			if player_instances[i]["id"] == item["id"]:
+				player_instances[i]["status"] = "bench"
+	prog["slots"].erase(key)
+	set_progress[sid] = prog
+	save_game()
+	state_changed.emit()
+
+func claim_set(set_def: Dictionary) -> void:
+	var sid: String = set_def["id"]
+	var prog: Dictionary = set_progress.get(sid, {"slots": {}, "done": 0})
+	if prog["slots"].size() < int(set_def["reqCount"]):
+		return
+	for key in prog["slots"].keys():
+		var item = prog["slots"][key]
+		if item["kind"] == "player":
+			for i in range(player_instances.size()):
+				if player_instances[i]["id"] == item["id"]:
+					player_instances[i]["status"] = "quicksold"
+	prog["slots"] = {}
+	prog["done"] = int(prog["done"]) + 1
+	set_progress[sid] = prog
+	_inc_achievement("master_sets_3", 1)
+	award_rewards(int(set_def["rewardCoins"]), 0, 150, "", set_def.get("rewardPlayerId", ""))
+	if not set_def.get("rewardPackId", "").is_empty():
+		var pulled := open_pack(set_def["rewardPackId"], false, true)
+		pack_reveal_ready.emit(set_def["title"], pulled)
+	elif not set_def.get("rewardPlayerId", "").is_empty():
+		var tpl = player_by_id.get(set_def["rewardPlayerId"], {})
+		pack_reveal_ready.emit(set_def["title"], [{"kind": "player", "inst": player_instances.back(), "tpl": tpl}])
+	AudioFX.play_sfx("elite_pull")
+
+# --- Auctions ---
+func refresh_auction_market() -> void:
+	var now_sec := int(Time.get_unix_time_from_system())
+	for i in range(auction_listings.size()):
+		if auction_listings[i]["status"] == "active" and int(auction_listings[i]["expiresAt"]) <= now_sec:
+			auction_listings[i]["status"] = "sold" if not auction_listings[i]["highestBidder"].is_empty() else "expired"
+	var active_count := 0
+	for lot in auction_listings:
+		if lot["status"] == "active": active_count += 1
+	var auctionables := players.filter(func(x): return x.get("isAuctionable", true))
+	while active_count < 14 and not auctionables.is_empty():
+		var tpl = auctionables[randi() % auctionables.size()]
+		var base := 450000 if tpl["tier"] == "master" else (maxi(15000, (int(tpl["baseOvr"]) - 80) * 8500) if tpl["tier"] == "elite" else (3500 if tpl["tier"] == "gold" else 800))
+		var bin := int(float(base) * randf_range(1.15, 1.55))
+		auction_listings.append({
+			"id": "ah_%d_%d" % [now_sec, randi()],
+			"seller": "bot-market",
+			"templateId": tpl["id"],
+			"startPrice": base,
+			"currentBid": base if randf() < 0.5 else 0,
+			"buyNowPrice": bin,
+			"highestBidder": "",
+			"expiresAt": now_sec + randi_range(1800, 14400),
+			"status": "active",
+			"claimed": false,
+		})
+		active_count += 1
+	save_game()
+	state_changed.emit()
+
+func bid_auction(lot_id: String, amt: int) -> void:
+	for i in range(auction_listings.size()):
+		if auction_listings[i]["id"] == lot_id and auction_listings[i]["status"] == "active":
+			if int(profile["coins"]) < amt: return
+			if auction_listings[i]["highestBidder"] == "local":
+				profile["coins"] = int(profile["coins"]) + int(auction_listings[i]["currentBid"])
+			profile["coins"] = int(profile["coins"]) - amt
+			auction_listings[i]["currentBid"] = amt
+			auction_listings[i]["highestBidder"] = "local"
+			toast_emitted.emit("Bid Placed", "Leading bid at %d Coins." % amt, false)
+			save_game()
+			state_changed.emit()
+			return
+
+func buy_now_auction(lot_id: String) -> void:
+	for i in range(auction_listings.size()):
+		if auction_listings[i]["id"] == lot_id and auction_listings[i]["status"] == "active":
+			var price := int(auction_listings[i]["buyNowPrice"])
+			if int(profile["coins"]) < price: return
+			profile["coins"] = int(profile["coins"]) - price
+			auction_listings[i]["currentBid"] = price
+			auction_listings[i]["highestBidder"] = "local"
+			auction_listings[i]["status"] = "sold"
+			auction_listings[i]["claimed"] = true
+			player_instances.append({"id": "inst_%d_%d" % [Time.get_ticks_msec(), randi()], "templateId": auction_listings[i]["templateId"], "status": "bench"})
+			toast_emitted.emit("Auction Won!", "Purchased for %d Coins!" % price, false)
+			AudioFX.play_sfx("elite_pull")
+			save_game()
+			state_changed.emit()
+			return
+
+func post_auction(inst_id: String, start_p: int, bin_p: int, hours: int) -> bool:
+	if start_p < 100 or bin_p <= start_p: return false
+	for i in range(player_instances.size()):
+		if player_instances[i]["id"] == inst_id and player_instances[i]["status"] == "bench":
+			player_instances[i]["status"] = "auction"
+			var now_sec := int(Time.get_unix_time_from_system())
+			auction_listings.push_front({
+				"id": "ah_%d_%d" % [now_sec, randi()],
+				"seller": "local",
+				"instId": inst_id,
+				"templateId": player_instances[i]["templateId"],
+				"startPrice": start_p,
+				"currentBid": 0,
+				"buyNowPrice": bin_p,
+				"highestBidder": "",
+				"expiresAt": now_sec + hours * 3600,
+				"status": "active",
+				"claimed": false,
+			})
+			toast_emitted.emit("Auction Posted", "Listed for %dh." % hours, false)
+			save_game()
+			state_changed.emit()
+			return true
+	return false
+
+# --- Modes & Achievements ---
+func complete_live_event(ev: Dictionary, won: bool, pass_yds: int, rush_yds: int) -> void:
+	_inc_achievement("gp_yards_500", pass_yds)
+	if won:
+		var first_win: bool = not (ev["id"] in completed_event_ids)
+		if first_win: completed_event_ids.append(ev["id"])
+		var coins := int(ev["firstWinCoins"]) if first_win else int(ev["repeatCoins"])
+		award_rewards(coins, 0, int(ev["xpReward"]), ev.get("rewardCollectibleId", ""))
+		_inc_achievement("daily_event", 1)
+		if first_win and not ev.get("rewardPackId", "").is_empty():
+			var items := open_pack(ev["rewardPackId"], false, true)
+			pack_reveal_ready.emit(ev["title"] + " Reward", items)
+	else:
+		award_rewards(100, 0, 25)
+	save_game()
+
+func toggle_gameplan(play_id: String) -> void:
+	if play_id in gameplan_play_ids:
+		gameplan_play_ids.erase(play_id)
+	elif gameplan_play_ids.size() < 5:
+		gameplan_play_ids.append(play_id)
+	save_game()
+	state_changed.emit()
+
+func start_h2h_match(opp_name: String, abbr: String, ovr: int) -> Dictionary:
+	var m := {
+		"id": "h2h_%d_%d" % [Time.get_unix_time_from_system(), randi()],
+		"opponentName": opp_name,
+		"teamAbbr": abbr,
+		"ovr": ovr,
+		"userScore": 0,
+		"oppScore": 0,
+		"drive": 1,
+		"fanStakes": maxi(1500, int(computed_ovr["team"]) * 80),
+		"counters": ["play_fb_dive", "play_seam_678"],
+		"status": "active",
+	}
+	h2h_matches.push_front(m)
+	save_game()
+	state_changed.emit()
+	return m
+
+func complete_h2h_drive(match_id: String, points: int) -> void:
+	for i in range(h2h_matches.size()):
+		if h2h_matches[i]["id"] == match_id:
+			h2h_matches[i]["userScore"] = int(h2h_matches[i]["userScore"]) + points
+			var opp_pts: int = (int([3, 7].pick_random()) if randf() < 0.35 else 0)
+			h2h_matches[i]["oppScore"] = int(h2h_matches[i]["oppScore"]) + opp_pts
+			h2h_matches[i]["drive"] = int(h2h_matches[i]["drive"]) + 2
+			if int(h2h_matches[i]["drive"]) > 6:
+				h2h_matches[i]["status"] = "completed"
+				var won := int(h2h_matches[i]["userScore"]) >= int(h2h_matches[i]["oppScore"])
+				var delta := int(h2h_matches[i]["fanStakes"]) if won else -int(h2h_matches[i]["fanStakes"] / 2)
+				profile["fans"] = maxi(0, int(profile["fans"]) + delta)
+				award_rewards(2500 if won else 500, 0, 120)
+			_inc_achievement("daily_drive", 1)
+			_inc_achievement("h2h_hof", 0, int(profile["fans"]))
+			save_game()
+			state_changed.emit()
+			return
+
+func start_new_season() -> void:
+	var next_num := int(season_campaign.get("seasonNumber", 0)) + 1
+	var opps := teams.filter(func(x): return x["abbr"] != profile["favoriteTeam"])
+	opps.shuffle()
+	var games := []
+	for w in range(1, 17):
+		var opp = opps[(w - 1) % opps.size()]
+		games.append({"id": "sn_%d_%d" % [next_num, w], "week": w, "label": "Week %d" % w, "oppAbbr": opp["abbr"], "userScore": 0, "cpuScore": 0, "quarter": 1, "clock": 90, "yardline": 25, "down": 1, "ytg": 10, "status": "pending"})
+	season_campaign = {"seasonNumber": next_num, "userTeam": profile["favoriteTeam"], "currentWeek": 1, "wins": 0, "losses": 0, "status": "regular", "games": games}
+	save_game()
+	state_changed.emit()
+
+func save_season_progress(g_data: Dictionary) -> void:
+	var games: Array = season_campaign.get("games", [])
+	for i in range(games.size()):
+		if games[i]["id"] == g_data["id"]:
+			g_data["status"] = "in_progress"
+			games[i] = g_data
+			season_campaign["games"] = games
+			save_game()
+			state_changed.emit()
+			return
+
+func complete_season_game(g_data: Dictionary, pass_yds: int, rush_yds: int) -> void:
+	var games: Array = season_campaign.get("games", [])
+	for i in range(games.size()):
+		if games[i]["id"] == g_data["id"]:
+			g_data["status"] = "final"
+			games[i] = g_data
+			if int(g_data["userScore"]) >= int(g_data["cpuScore"]):
+				season_campaign["wins"] = int(season_campaign["wins"]) + 1
+				award_rewards(1500, 0, 120)
+			else:
+				season_campaign["losses"] = int(season_campaign["losses"]) + 1
+				award_rewards(450, 0, 50)
+			season_campaign["currentWeek"] = int(season_campaign["currentWeek"]) + 1
+			if int(season_campaign["currentWeek"]) > games.size():
+				if int(season_campaign["wins"]) >= 8:
+					season_campaign["status"] = "completed"
+					award_rewards(15000, 100, 500, "col_season_master")
+					_inc_achievement("season_sb", 1)
+				else:
+					season_campaign["status"] = "eliminated"
+			season_campaign["games"] = games
+			if not league.is_empty():
+				league["passYds"] = int(league.get("passYds", 0)) + pass_yds
+				league["rushYds"] = int(league.get("rushYds", 0)) + rush_yds
+			save_game()
+			state_changed.emit()
+			return
+
+func create_league(l_name: String) -> void:
+	league = {
+		"name": "Gridiron Legends" if l_name.strip_edges().is_empty() else l_name.strip_edges(),
+		"members": [
+			{"name": profile["displayName"], "abbr": profile["favoriteTeam"], "ovr": computed_ovr["team"], "lvl": profile["level"], "drivesLeft": 3},
+			{"name": "Squadsnipers", "abbr": "LV", "ovr": 92, "lvl": 46, "drivesLeft": 2},
+			{"name": "SeahawkSpeed", "abbr": "SEA", "ovr": 95, "lvl": 29, "drivesLeft": 1},
+		],
+		"chat": [{"sender": "System", "body": "League active! Spin an LvL Tournament anytime."}],
+		"tourney": {},
+		"passYds": 4200,
+		"rushYds": 2800,
+	}
+	save_game()
+	state_changed.emit()
+
+func spin_lvl_tourney() -> void:
+	if league.is_empty(): return
+	league["tourney"] = {"rival": "CHS Elite", "userScore": 16, "rivalScore": 14, "drivesLeft": 3, "status": "active"}
+	save_game()
+	state_changed.emit()
+
+func complete_lvl_drive(pts: int) -> void:
+	var t: Dictionary = league.get("tourney", {})
+	if t.is_empty(): return
+	t["userScore"] = int(t["userScore"]) + pts
+	t["drivesLeft"] = maxi(0, int(t["drivesLeft"]) - 1)
+	if int(t["drivesLeft"]) == 0:
+		t["status"] = "finished"
+		award_rewards(5000 if int(t["userScore"]) >= int(t["rivalScore"]) else 1500, 0, 200, "trophy_gold")
+	league["tourney"] = t
+	save_game()
+	state_changed.emit()
+
+func send_league_chat(msg: String) -> void:
+	if league.is_empty() or msg.strip_edges().is_empty(): return
+	league["chat"].append({"sender": profile["displayName"], "body": msg.strip_edges()})
+	save_game()
+	state_changed.emit()
+
+func claim_all_inbox() -> void:
+	var c := 0
+	var m := 0
+	for i in range(inbox.size()):
+		if not inbox[i]["claimed"] and not inbox[i]["newsOnly"]:
+			inbox[i]["claimed"] = true
+			c += int(inbox[i]["coins"])
+			m += int(inbox[i]["cash"])
+	award_rewards(c, m, 0)
+
+func claim_achievement(ach_id: String) -> void:
+	for i in range(achievements.size()):
+		if achievements[i]["id"] == ach_id and not achievements[i]["claimed"] and int(achievements[i]["current"]) >= int(achievements[i]["target"]):
+			achievements[i]["claimed"] = true
+			award_rewards(int(achievements[i]["coins"]), int(achievements[i]["cash"]), 100, "", achievements[i].get("playerId", ""))
+			AudioFX.play_sfx("elite_pull")
+			return
+
+func _inc_achievement(ach_id: String, delta: int = 0, exact: int = -1) -> void:
+	for i in range(achievements.size()):
+		if achievements[i]["id"] == ach_id:
+			if exact >= 0:
+				achievements[i]["current"] = maxi(int(achievements[i]["current"]), exact)
+			else:
+				achievements[i]["current"] = int(achievements[i]["current"]) + delta
+
+func h2h_division_name() -> String:
+	var f := int(profile.get("fans", 0))
+	if f >= 10000000: return "Hall of Fame"
+	if f >= 5500000: return "All-Madden I"
+	if f >= 2000000: return "All-Pro I"
+	if f >= 200000: return "Pro I"
+	if f >= 25000: return "Pro III"
+	if f >= 10000: return "Rookie I"
+	return "Rookie III"

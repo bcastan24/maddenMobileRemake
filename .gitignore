@@ -3,9 +3,11 @@ node_modules/
 .next/
 out/
 
-# Xcode / iOS build outputs
+# Xcode / iOS / Godot build & import caches
 ios/**/build/
 ios/**/*.xcodeproj/
+godot/**/.godot/
+godot/**/build/
 *.xcarchive
 *.ipa
 DerivedData/

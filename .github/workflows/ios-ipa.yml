@@ -1,31 +1,57 @@
-name: Build Unsigned iOS IPA
+name: Build Unsigned iOS IPA (Godot 4.4)
 
 on:
   workflow_dispatch:
   push:
     branches: [main]
     paths:
-      - "ios/**"
+      - "godot/**"
       - ".github/workflows/ios-ipa.yml"
 
 jobs:
   build-ipa:
-    name: Archive & Package Unsigned IPA
+    name: Export Godot iOS & Package Unsigned IPA
     runs-on: macos-latest
+
+    env:
+      GODOT_VERSION: "4.4"
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install XcodeGen
-        run: brew install xcodegen
+      - name: Cache Godot 4.4 & iOS Export Templates
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/Library/Application Support/Godot/export_templates
+            ~/.local/share/godot/export_templates
+          key: godot-ios-templates-v4.4-stable
 
-      - name: Generate Xcode project
-        working-directory: ios/GridironClassic
-        run: xcodegen generate
+      - name: Download Godot 4.4 macOS & Export Templates
+        run: |
+          GODOT_DIR="$HOME/Library/Application Support/Godot/export_templates/4.4.stable"
+          mkdir -p "$GODOT_DIR"
+          mkdir -p godot/GridironClassic/build/ios
 
-      - name: Archive unsigned Release build
-        working-directory: ios/GridironClassic
+          curl -fsSL -o /tmp/godot.zip "https://github.com/godotengine/godot/releases/download/4.4-stable/Godot_v4.4-stable_macos.universal.zip"
+          unzip -q /tmp/godot.zip -d /tmp/godot_app
+          mv /tmp/godot_app/Godot.app /Applications/Godot.app
+
+          if [ ! -f "$GODOT_DIR/ios.zip" ] && [ ! -d "$GODOT_DIR/libgodot.ios.release.xcframework" ]; then
+            curl -fsSL -o /tmp/templates.tpz "https://github.com/godotengine/godot/releases/download/4.4-stable/Godot_v4.4-stable_export_templates.tpz"
+            unzip -q /tmp/templates.tpz -d /tmp/templates_ext
+            cp -R /tmp/templates_ext/templates/* "$GODOT_DIR/"
+          fi
+
+      - name: Import Godot Resources & Export Xcode Project
+        working-directory: godot/GridironClassic
+        run: |
+          /Applications/Godot.app/Contents/MacOS/Godot --headless --import --quit
+          /Applications/Godot.app/Contents/MacOS/Godot --headless --export-release "iOS" build/ios/GridironClassic.xcodeproj
+
+      - name: Archive Unsigned iOS Build
+        working-directory: godot/GridironClassic/build/ios
         run: |
           xcodebuild archive \
             -project GridironClassic.xcodeproj \
@@ -38,14 +64,15 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             AD_HOC_CODE_SIGNING_ALLOWED=YES
 
-      - name: Package .ipa for Sideloadly
+      - name: Package Unsigned IPA for Sideloadly
         run: |
           mkdir -p "$RUNNER_TEMP/ipa_build/Payload"
           cp -R "$RUNNER_TEMP/GridironClassic.xcarchive/Products/Applications/GridironClassic.app" "$RUNNER_TEMP/ipa_build/Payload/"
           cd "$RUNNER_TEMP/ipa_build"
           zip -qry "$GITHUB_WORKSPACE/GridironClassic-unsigned.ipa" Payload
+          ls -lh "$GITHUB_WORKSPACE/GridironClassic-unsigned.ipa"
 
-      - name: Upload IPA artifact
+      - name: Upload IPA Artifact
         uses: actions/upload-artifact@v4
         with:
           name: GridironClassic-unsigned-ipa
