@@ -365,6 +365,12 @@ func _build_seasons() -> void:
 	)
 	btn_box.add_child(pb); btn_box.add_child(db)
 	cv2.add_child(btn_box)
+	if cg["status"] == "pending":
+		var kickoff := ThemeFactory.make_button("RETURN OPENING KICK   ·   1 STAM","metallic",16,ThemeFactory.C_ACCENT_TEXT)
+		kickoff.pressed.connect(func():
+			if GameStore.spend_stamina(1):
+				launch_gameplay.emit({"kind":"season","game":cg,"kickReturn":true}))
+		cv2.add_child(kickoff)
 	sh.add_child(h1); sh.add_child(cv2); sh.add_child(h2)
 	stage.add_child(sh); v.add_child(stage)
 

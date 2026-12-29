@@ -487,7 +487,8 @@ func open_pack(pack_id: String, use_cash: bool, free: bool = false) -> Array:
 	return pulled
 
 # --- Sets ---
-func slot_set_item(set_def: Dictionary, slot_idx: int) -> bool:
+func slot_set_item(set_def: Dictionary, slot_idx: int, player_id: String = "") -> bool:
+	if slot_idx < 1 or slot_idx > int(set_def["reqCount"]): return false
 	var sid: String = set_def["id"]
 	var prog: Dictionary = set_progress.get(sid, {"slots": {}, "done": 0})
 	if not set_def.get("isRepeatable", true) and int(prog["done"]) > 0:
@@ -507,6 +508,7 @@ func slot_set_item(set_def: Dictionary, slot_idx: int) -> bool:
 		var req_tier: String = set_def["reqTier"]
 		for i in range(player_instances.size()):
 			var inst: Dictionary = player_instances[i]
+			if not player_id.is_empty() and inst["id"] != player_id: continue
 			if inst["status"] == "bench" and player_by_id.get(inst["templateId"], {}).get("tier") == req_tier:
 				player_instances[i]["status"] = "setLocked"
 				prog["slots"][str(slot_idx)] = {"kind": "player", "id": inst["id"]}

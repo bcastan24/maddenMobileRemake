@@ -17,6 +17,7 @@ var _drill_lbl: Label
 var _usr_crest: TextureRect
 var _cpu_crest: TextureRect
 
+var _touchdown_strip: PanelContainer
 var _banner_panel: PanelContainer
 var _banner_lbl: Label
 
@@ -34,10 +35,16 @@ var _pc_grid: GridContainer
 var _pc_dnd_lbl: Label
 var _pc_pers_lbl: Label
 
-var _presnap_bar: HBoxContainer
+var _presnap_bar: Control
+var _down_marker: Control
+var _skill_report: PanelContainer
+var _skill_stat: Label
+var _rating_meter: ProgressBar
+var _flip_button: Button
+var _play_art: Button
 var _qb_bar: HBoxContainer
-var _runner_bar: HBoxContainer
-var _def_bar: HBoxContainer
+var _runner_bar: Control
+var _def_bar: Control
 var _stick_base: Control
 var _stick_knob: PanelContainer
 var _banner_timer: Timer
@@ -84,7 +91,7 @@ func _ready() -> void:
 	_build_hud()
 	_banner_timer = Timer.new()
 	_banner_timer.one_shot = true
-	_banner_timer.timeout.connect(func(): _banner_panel.hide())
+	_banner_timer.timeout.connect(func(): _banner_panel.hide(); _skill_report.hide())
 	add_child(_banner_timer)
 	_build_playcall_modal()
 	_build_kicking_overlay()
@@ -105,7 +112,8 @@ func _process(_delta: float) -> void:
 	_qtr_lbl.text = _ord(sim.quarter) + (" · DEF" if sim.is_defense_turn else "")
 	_clock_lbl.text = "%02d:%02d" % [int(sim.clock_sec / 60), sim.clock_sec % 60]
 	_dn_lbl.text = "%s & %d · %d YD" % [_ord(sim.down), sim.ytg, sim.ball_yardline]
-	_playclock_lbl.text = ":25"
+	_playclock_lbl.text = ":%02d" % ceili(sim.play_clock) if sim.phase == "preSnap" else "--"
+	if _down_marker.visible: _down_marker.queue_redraw()
 	if sim.mode_kind == "liveEvent":
 		_drill_lbl.visible = true
 		_drill_lbl.text = "ATT %d/%d · %s" % [sim.drill_attempt, sim.drill_max, sim.event_def.get("challengeType", "").to_upper()]
@@ -239,12 +247,22 @@ func _build_hud() -> void:
 	_banner_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_banner_panel.add_child(_banner_lbl)
 	add_child(_banner_panel)
+	_touchdown_strip = PanelContainer.new()
+	_touchdown_strip.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	_touchdown_strip.offset_top = safe["top"]
+	_touchdown_strip.offset_bottom = safe["top"]+68
+	_touchdown_strip.add_theme_stylebox_override("panel",ThemeFactory.make_flat(Color("#0b2039"),Color("#728baa"),2,0))
+	var td := ThemeFactory.make_label("T  O  U  C  H  D  O  W  N",34,Color.WHITE,true)
+	td.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_touchdown_strip.add_child(td)
+	_touchdown_strip.hide()
+	add_child(_touchdown_strip)
 
 	# Left Translucent Dark-Glass Analog Stick (S22 fidelity + iOS Safe-Area inset!)
 	_stick_base = Control.new()
 	_stick_base.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	var sl: float = float(safe["left"]) + 16.0
-	var sb: float = float(safe["bottom"]) + 16.0
+	var sl: float = float(safe["left"]) + 65.0
+	var sb: float = float(safe["bottom"]) + 52.0
 	_stick_base.offset_left = sl; _stick_base.offset_top = -(sb + 172.0)
 	_stick_base.offset_right = sl + 172.0; _stick_base.offset_bottom = -sb
 	var stick_bg := Panel.new()
@@ -262,20 +280,55 @@ func _build_hud() -> void:
 	add_child(_stick_base)
 
 	var sr: float = float(safe["right"]) + 16.0
-	# Pre-Snap Bar (Bottom Right)
-	_presnap_bar = HBoxContainer.new()
-	_presnap_bar.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	_presnap_bar.offset_left = -(sr + 330.0); _presnap_bar.offset_top = -(sb + 52.0); _presnap_bar.offset_right = -sr; _presnap_bar.offset_bottom = -sb
-	_presnap_bar.add_theme_constant_override("separation", 10)
-	_presnap_bar.alignment = BoxContainer.ALIGNMENT_END
-	var fl_b := ThemeFactory.make_button("FLIP", "metallic", 14, ThemeFactory.C_WARNING)
-	fl_b.pressed.connect(func(): sim.flip_play())
-	var pb_b := ThemeFactory.make_button("PLAYBOOK", "metallic", 14)
-	pb_b.pressed.connect(func(): sim.next_play())
-	var sn_b := ThemeFactory.make_button("SNAP BALL", "success", 16)
-	sn_b.pressed.connect(func(): sim.snap_ball())
-	_presnap_bar.add_child(pb_b); _presnap_bar.add_child(fl_b); _presnap_bar.add_child(sn_b)
+	_presnap_bar = Control.new()
+	_presnap_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_presnap_bar.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(_presnap_bar)
+	_down_marker = _DownMarker.new()
+	_down_marker.field = sim
+	_down_marker.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_down_marker.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_presnap_bar.add_child(_down_marker)
+	_play_art = _round_action(_presnap_bar,"X O\nO X",sr+52,sb+136,106)
+	_play_art.tooltip_text = "Show or hide play routes"
+	_play_art.pressed.connect(func(): sim._route_group.visible = not sim._route_group.visible)
+	var snap := _round_action(_presnap_bar,"SNAP",sr+175,sb,130)
+	snap.pressed.connect(func(): sim.snap_ball())
+	var book := ThemeFactory.make_button("PLAYBOOK","metallic",15)
+	book.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	book.offset_left = -sr-147
+	book.offset_right = -sr-8
+	book.offset_top = -sb-67
+	book.offset_bottom = -sb-15
+	book.pressed.connect(func(): sim.next_play())
+	_presnap_bar.add_child(book)
+	var flip := ThemeFactory.make_button("FLIP","metallic",15)
+	_flip_button = flip
+	flip.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	flip.offset_left = -sr-147
+	flip.offset_right = -sr-8
+	flip.offset_top = -sb-127
+	flip.offset_bottom = -sb-75
+	flip.pressed.connect(func(): sim.flip_play())
+	_presnap_bar.add_child(flip)
+	_skill_report = PanelContainer.new()
+	_skill_report.position = Vector2(safe["left"]+20,106)
+	_skill_report.custom_minimum_size = Vector2(315,112)
+	_skill_report.add_theme_stylebox_override("panel",ThemeFactory.make_flat(Color("#100e12e4"),Color("#99999c"),2,0))
+	_skill_report.hide()
+	add_child(_skill_report)
+	_skill_stat = ThemeFactory.make_label("",23,Color.WHITE,true)
+	var ratings := VBoxContainer.new()
+	ratings.alignment = BoxContainer.ALIGNMENT_CENTER
+	_skill_report.add_child(ratings)
+	_skill_stat.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ratings.add_child(_skill_stat)
+	_rating_meter = ProgressBar.new()
+	_rating_meter.show_percentage = false
+	_rating_meter.custom_minimum_size.y = 10
+	_rating_meter.add_theme_stylebox_override("background",ThemeFactory.make_flat(Color("#a22c27")))
+	_rating_meter.add_theme_stylebox_override("fill",ThemeFactory.make_flat(Color("#7fce41")))
+	ratings.add_child(_rating_meter)
 
 	# Live QB Circular Throw Away Button (S22 dark glass round button)
 	_qb_bar = HBoxContainer.new()
@@ -293,45 +346,54 @@ func _build_hud() -> void:
 	_qb_bar.add_child(ta_b)
 	add_child(_qb_bar)
 
-	# Live Runner Circular Skill Buttons (JUKE / SPIN / TRUCK)
-	_runner_bar = HBoxContainer.new()
-	_runner_bar.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	_runner_bar.offset_left = -(sr + 260.0); _runner_bar.offset_top = -(sb + 66.0); _runner_bar.offset_right = -sr; _runner_bar.offset_bottom = -sb
-	_runner_bar.add_theme_constant_override("separation", 10)
-	_runner_bar.alignment = BoxContainer.ALIGNMENT_END
-	for mv in ["JUKE", "SPIN", "TRUCK"]:
-		var m_btn := Button.new()
-		m_btn.text = mv
-		m_btn.custom_minimum_size = Vector2(60, 60)
-		m_btn.add_theme_stylebox_override("normal", ThemeFactory.make_flat(Color(0.05, 0.06, 0.09, 0.72), ThemeFactory.C_WARNING if mv == "TRUCK" else Color(1,1,1,0.65), 2, 30))
-		m_btn.add_theme_color_override("font_color", Color.WHITE)
-		m_btn.add_theme_font_override("font", ThemeFactory.font_body)
-		m_btn.add_theme_font_size_override("font_size", 12)
-		m_btn.pressed.connect(func(): sim.trigger_skill_move(mv))
-		_runner_bar.add_child(m_btn)
+	_runner_bar = Control.new()
+	_runner_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_runner_bar.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(_runner_bar)
-
-	# Playable Defense Controls (SWITCH / DIVE HIT / SWAT)
-	_def_bar = HBoxContainer.new()
-	_def_bar.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	_def_bar.offset_left = -(sr + 260.0); _def_bar.offset_top = -(sb + 66.0); _def_bar.offset_right = -sr; _def_bar.offset_bottom = -sb
-	_def_bar.add_theme_constant_override("separation", 10)
-	_def_bar.alignment = BoxContainer.ALIGNMENT_END
-	_def_bar.visible = false
-	var sw_b := Button.new(); sw_b.text = "SWITCH"; sw_b.custom_minimum_size = Vector2(62, 62)
-	sw_b.add_theme_stylebox_override("normal", ThemeFactory.make_flat(Color(0.05, 0.06, 0.09, 0.75), ThemeFactory.C_ACCENT_TEXT, 2, 31))
-	sw_b.add_theme_color_override("font_color", Color.WHITE); sw_b.add_theme_font_size_override("font_size", 11)
-	sw_b.pressed.connect(func(): sim.switch_defender())
-	var dv_b := Button.new(); dv_b.text = "DIVE\nTACKLE"; dv_b.custom_minimum_size = Vector2(62, 62)
-	dv_b.add_theme_stylebox_override("normal", ThemeFactory.make_flat(Color(0.05, 0.06, 0.09, 0.75), ThemeFactory.C_DANGER_TEXT, 2, 31))
-	dv_b.add_theme_color_override("font_color", Color.WHITE); dv_b.add_theme_font_size_override("font_size", 11)
-	dv_b.pressed.connect(func(): sim.defense_action("DIVE"))
-	var pd_b := Button.new(); pd_b.text = "SWAT /\nINT"; pd_b.custom_minimum_size = Vector2(62, 62)
-	pd_b.add_theme_stylebox_override("normal", ThemeFactory.make_flat(Color(0.05, 0.06, 0.09, 0.75), ThemeFactory.C_SUCCESS_TEXT, 2, 31))
-	pd_b.add_theme_color_override("font_color", Color.WHITE); pd_b.add_theme_font_size_override("font_size", 11)
-	pd_b.pressed.connect(func(): sim.defense_action("SWAT"))
-	_def_bar.add_child(sw_b); _def_bar.add_child(dv_b); _def_bar.add_child(pd_b)
+	var skill := _round_action(_runner_bar,"SKILL MOVE",sr+150,sb,138)
+	skill.tooltip_text = "Tap to juke. Swipe up to truck, sideways to spin."
+	var start := {"point":Vector2.ZERO}
+	skill.gui_input.connect(func(event):
+		if event is InputEventMouseButton or event is InputEventScreenTouch:
+			if event.pressed:
+				start.point = event.position
+			elif sim.phase == "liveRunner":
+				var swipe: Vector2 = event.position-start.point
+				sim.trigger_skill_move("TRUCK" if swipe.y < -28 else ("SPIN" if absf(swipe.x)>28 else "JUKE")))
+	_def_bar = Control.new()
+	_def_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_def_bar.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(_def_bar)
+	var switch := _round_action(_def_bar,"SWITCH",sr+45,sb+145,108)
+	switch.pressed.connect(func(): sim.switch_defender())
+	var dive := _round_action(_def_bar,"DIVE HIT",sr+150,sb,138)
+	dive.pressed.connect(func(): sim.defense_action("DIVE"))
+	var swat := _round_action(_def_bar,"SWAT",sr+30,sb,96)
+	swat.pressed.connect(func(): sim.defense_action("SWAT"))
+
+func _round_action(parent: Control, title: String, right: float, bottom: float, diameter: float) -> Button:
+	var b := Button.new()
+	b.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	b.offset_left = -right-diameter
+	b.offset_right = -right
+	b.offset_top = -bottom-diameter
+	b.offset_bottom = -bottom
+	b.text = title
+	var normal := ThemeFactory.make_flat(Color(.04,.035,.04,.77),Color(.88,.88,.9,.82),2,int(diameter/2))
+	b.add_theme_stylebox_override("normal",normal)
+	b.add_theme_stylebox_override("hover",normal)
+	b.add_theme_stylebox_override("pressed",ThemeFactory.make_flat(Color("#303c45"), Color.WHITE,3,int(diameter/2)))
+	b.add_theme_font_override("font",ThemeFactory.font_display)
+	b.add_theme_font_size_override("font_size",22)
+	if title in ["SKILL MOVE","DIVE HIT","SWITCH"]:
+		b.text = ""
+		var symbol := _ActionIcon.new()
+		symbol.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		symbol.caption = title
+		symbol.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(symbol)
+	parent.add_child(b)
+	return b
 
 func _crest_panel(top: HBoxContainer, crest: TextureRect, team: Dictionary) -> void:
 	var plate := PanelContainer.new()
@@ -571,7 +633,7 @@ func _add_play_diagram_card(p: Dictionary) -> void:
 	bot_r.add_child(ThemeFactory.make_label(p["name"].to_upper(), 17, Color.WHITE, false, true))
 	var sp := Control.new(); sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL; bot_r.add_child(sp)
 	var stag: String = p.get("shortTag", "PASS")
-	var tag_col := ThemeFactory.C_DANGER_TEXT if stag == "BLITZ" else (ThemeFactory.C_WARNING_TEXT if stag == "RUN" else ThemeFactory.C_ACCENT_TEXT)
+	var tag_col := ThemeFactory.C_DANGER_TEXT if stag == "BLITZ" else (ThemeFactory.C_SUCCESS_TEXT if stag == "RUN" else ThemeFactory.C_ACCENT_TEXT)
 	bot_r.add_child(ThemeFactory.make_label(stag, 16, tag_col, false, true))
 	var strip := PanelContainer.new()
 	strip.add_theme_stylebox_override("panel", ThemeFactory.make_flat(Color("#2d292d"),Color.TRANSPARENT,0,0))
@@ -681,7 +743,8 @@ func _build_pause_modal() -> void:
 
 func _on_phase_changed(p: String) -> void:
 	var on_def: bool = (sim != null and sim.is_defense_turn)
-	if p in ["playbook", "preSnap", "gameEnded"]:
+	_touchdown_strip.visible = p == "touchdown"
+	if p in ["playbook", "preSnap", "gameEnded","touchdown"]:
 		_banner_timer.stop()
 		_banner_panel.hide()
 	_playcall_modal.visible = (p == "playbook")
@@ -689,10 +752,14 @@ func _on_phase_changed(p: String) -> void:
 		_sub_cat = ""
 		_refresh_playcall_ui()
 	_presnap_bar.visible = (p == "preSnap")
+	_flip_button.visible = sim.selected_play.get("id") != "play_fg"
+	_play_art.visible = p == "preSnap" and sim.selected_play.get("id") != "play_fg"
+	_stick_base.modulate.a = .64 if p == "preSnap" else 1.0
+	if p != "liveRunner": _skill_report.hide()
 	_qb_bar.visible = (not on_def and p == "liveQB")
 	_runner_bar.visible = (not on_def and p == "liveRunner")
 	_def_bar.visible = (on_def and p in ["liveHandoff", "liveQB", "ballInAir", "liveRunner"])
-	_stick_base.visible = (p in ["liveQB", "liveRunner"] or (on_def and p == "liveHandoff"))
+	_stick_base.visible = p in ["preSnap","liveQB","liveRunner","returnFlight"] or (on_def and p in ["liveHandoff","ballInAir"])
 	if not _stick_base.visible:
 		_stick_dragging = false
 		_stick_knob.position = Vector2(36, 36)
@@ -719,7 +786,10 @@ func _on_receivers_projected(map: Dictionary) -> void:
 			var pt: Vector2 = info["pos"] if info is Dictionary else info
 			var is_open: bool = bool(info.get("open", false)) if info is Dictionary else false
 			btn.visible = true
+			btn.mouse_filter = Control.MOUSE_FILTER_IGNORE if sim.phase == "preSnap" else Control.MOUSE_FILTER_STOP
 			btn.position = Vector2(clampf(pt.x - 36, safe["left"] + 8, vs.x - safe["right"] - 80), clampf(pt.y - 68, safe["top"] + 62, vs.y - safe["bottom"] - 120))
+			if sim.phase == "preSnap":
+				btn.position.y = minf(btn.position.y, _play_art.global_position.y - 85.0)
 			btn.modulate.a = 1.0 if is_open or sim.phase == "preSnap" else 0.64
 			btn.add_theme_stylebox_override("normal", entry["sb_open"] if is_open else entry["sb_closed"])
 		else:
@@ -741,6 +811,15 @@ func _on_player_names_projected(entries: Array) -> void:
 			lbl.visible = false
 
 func _on_banner(txt: String, is_danger: bool) -> void:
+	if sim.phase == "touchdown": return
+	if txt in ["JUKE","SPIN","TRUCK"]:
+		var carrier: Dictionary = sim._find_ball_carrier()
+		_rating_meter.value = carrier.get("agility",70)
+		_skill_stat.text = "%s     ·     %s\n%d  AGILITY       %d  SPEED" % [txt,carrier.get("displayName",""),carrier.get("agility",70),carrier.get("spd",70)]
+		_skill_report.show()
+		_banner_timer.start(.9)
+		return
+	_skill_report.hide()
 	_banner_lbl.text = txt
 	_banner_lbl.add_theme_color_override("font_color", Color.WHITE if is_danger else Color.BLACK)
 	_banner_panel.add_theme_stylebox_override("panel", ThemeFactory.make_flat(ThemeFactory.C_DANGER if is_danger else ThemeFactory.C_WARNING, Color.WHITE, 2, 3))
@@ -918,7 +997,7 @@ class _PlayDiagramDraw extends Control:
 				col = Color("#EF4444") if float(pts[0][1]) < 0 else Color("#38BDF8")
 			else:
 				var is_pri: bool = (role == play_def.get("primaryTarget", ""))
-				col = Color("#EF4444") if is_pri else (Color("#c6be48"))
+				col = Color("#EF4444") if is_pri else (Color.WHITE if play_def.get("shortTag") == "RUN" else Color("#c6be48"))
 			for pt in pts:
 				var nxt := Vector2(clampf(sx + float(pt[0]) * 3.1 * flip_s, 8, w - 8), clampf(sy - float(pt[1]) * 2.15, 6, h - 6))
 				draw_line(cur, nxt, col, 2.2, true)
@@ -961,3 +1040,39 @@ class _FanKickWedgeDraw extends Control:
 			draw_set_transform(Vector2.ZERO)
 			if sim_ref.kick_power_fill > 0.05:
 				draw_line(apex, apex + Vector2.from_angle(ang) * (rad * sim_ref.kick_power_fill), ThemeFactory.C_SUCCESS_TEXT, 7.0)
+
+class _ActionIcon extends Control:
+	var caption: String
+	func _draw() -> void:
+		var ink := Color("#e6e5e1")
+		draw_set_transform(size*.5,0,Vector2.ONE*size.x/140)
+		if caption == "SWITCH":
+			for side in [-1,1]:
+				draw_circle(Vector2(side*16,-25),12,ink)
+				draw_line(Vector2(side*16,-9),Vector2(side*16,19),ink,22)
+		else:
+			draw_circle(Vector2(14,-40),11,ink)
+			draw_line(Vector2(5,-28),Vector2(-10,1),ink,22)
+			for coords in [[-10,0,12,0,2,25],[-10,0,-26,14,-43,22],[4,-24,-18,-29,-31,-14],[6,-21,17,-8,34,-19]]:
+				draw_polyline(PackedVector2Array([Vector2(coords[0],coords[1]),Vector2(coords[2],coords[3]),Vector2(coords[4],coords[5])]),ink,9,true)
+		draw_string(ThemeFactory.font_display,Vector2(-60,46),caption,HORIZONTAL_ALIGNMENT_CENTER,120,19,ink)
+
+class _DownMarker extends Control:
+	var field: Node3D
+	func _draw() -> void:
+		if not field or field.phase != "preSnap" or field.is_defense_turn or field.selected_play.get("id") == "play_fg": return
+		if field._route_group.visible: return
+		var cam: Camera3D = field._cam
+		var top := cam.unproject_position(field._world_pos(3.9,field.ball_yardline+1,.04))
+		var foot := cam.unproject_position(field._world_pos(3.9,field.ball_yardline-5,.04))
+		var dir := foot-top
+		var len_y := clampf(dir.length(),165,183)
+		draw_set_transform(top,(dir.angle()-PI*.5)*.55)
+		var pts := PackedVector2Array([Vector2(0,-30),Vector2(51,2),Vector2(51,len_y),Vector2(0,len_y-29),Vector2(-51,len_y),Vector2(-51,2),Vector2(0,-30)])
+		draw_colored_polygon(pts,Color("#101015ec"))
+		draw_polyline(pts,Color(field.user_team["primaryHex"]),9,true)
+		draw_polyline(pts,Color.WHITE,2,true)
+		draw_string(ThemeFactory.font_display,Vector2(-45,44),str(field.down)+["ST","ND","RD","TH"][clampi(field.down-1,0,3)],HORIZONTAL_ALIGNMENT_CENTER,90,32,Color.WHITE)
+		draw_string(ThemeFactory.font_display,Vector2(-45,87),"GOAL" if field.ball_yardline+field.ytg>=100 else "& "+str(field.ytg),HORIZONTAL_ALIGNMENT_CENTER,90,34,Color.WHITE)
+		draw_line(Vector2(-39,98),Vector2(39,98),Color.WHITE,2)
+		draw_string(ThemeFactory.font_display,Vector2(-45,128),":%02d" % ceili(field.play_clock),HORIZONTAL_ALIGNMENT_CENTER,90,24,Color.WHITE)

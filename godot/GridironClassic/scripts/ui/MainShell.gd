@@ -54,7 +54,13 @@ func _ready() -> void:
 	if "--verify-shots" in OS.get_cmdline_user_args():
 		_capture_visual_shots()
 
+func _review_frame(name_key: String) -> void:
+	await get_tree().process_frame
+	await get_tree().process_frame
+	get_viewport().get_texture().get_image().save_png("user://shots/"+name_key+".png")
+
 func _capture_visual_shots() -> void:
+	seed(2016)
 	var out_dir := ProjectSettings.globalize_path("user://shots")
 	DirAccess.make_dir_recursive_absolute(out_dir)
 	await get_tree().process_frame
@@ -124,6 +130,50 @@ func _capture_visual_shots() -> void:
 		get_viewport().get_texture().get_image().save_png(out_dir + "/07_pack_reveal.png")
 		_pack_overlay.visible = false
 
+	# Fixture cards are confined to the non-saving screenshot run.
+	for item in GameStore.player_by_id.values():
+		GameStore.player_instances.append({"id":"test_"+item["id"],"templateId":item["id"],"status":"bench"})
+	_navigate("MY TEAM")
+	_lineup_view._unit = "offense"
+	_lineup_view.show_lineup()
+	_lineup_view._open_swap_modal("HB")
+	await _review_frame("27_swap")
+	_lineup_view._open_swap_modal("HB",GameStore.get_instance("test_uf_bo_99"))
+	await _review_frame("28_compare")
+	GameStore.update_best_lineup()
+	_toast_panel.hide()
+	for unit in ["offense","defense"]:
+		_lineup_view._unit = unit
+		_lineup_view.show_lineup()
+		await _review_frame("promo_"+unit)
+	_navigate("AUCTIONS")
+	_store_view._open_sell_modal()
+	await _review_frame("29_sale")
+	_store_view._sell_modal.hide()
+	_store_view._open_search()
+	await _review_frame("30_search")
+	_store_view._search_page(true)
+	await _review_frame("31_positions")
+	_store_view._filters = {"positions":["HB"],"ovrlow":"80","ovrhigh":"99"}
+	assert(_store_view._matches_lot(GameStore.player_by_id["uf_bo_99"],{"buyNowPrice":500}))
+	assert(not _store_view._matches_lot(GameStore.player_by_id["b_qb_1"],{"buyNowPrice":500}))
+	_store_view._filters = {"name":"no matching names here"}
+	_store_view.show_auctions()
+	await get_tree().process_frame
+	assert(not _store_view._matches_lot(GameStore.player_by_id["uf_bo_99"],{"buyNowPrice":500}))
+	_store_view._filters = {}
+	print("Verified rating, position and name filters")
+	var showcase := []
+	for id in ["b_hb_1","s_hb_1","trophy_silver","cl16_morris_83","col_domination","uf_bo_99"]:
+		if GameStore.player_by_id.has(id):
+			showcase.append({"kind":"player","tpl":GameStore.player_by_id[id]})
+		else: showcase.append({"kind":"collectible","templateId":id})
+	_show_pack_reveal("LEGENDS PACK",showcase)
+	await get_tree().process_frame
+	for button in _pack_overlay.find_children("*","Button",true,false):
+		if button.text == "REVEAL ALL": button.pressed.emit()
+	await _review_frame("32_collectibles")
+	_pack_overlay.hide()
 	GameStore.start_new_season()
 	GameStore.create_league("Gridiron Legends")
 	for route in ["AUCTIONS", "HEAD TO HEAD", "LEAGUES", "SEASON", "SETS"]:
@@ -131,6 +181,10 @@ func _capture_visual_shots() -> void:
 		await get_tree().process_frame
 		await get_tree().process_frame
 		get_viewport().get_texture().get_image().save_png(out_dir + "/" + route + ".png")
+	_store_view._open_set_detail(GameStore.sets[0])
+	await _review_frame("33_set")
+	GameStore.collectibles_inv["col_domination"] = 3
+	GameStore.slot_set_item(GameStore.sets[2],2)
 	_store_view._open_set_detail(GameStore.sets[2])
 	await get_tree().process_frame
 	await get_tree().process_frame
@@ -141,6 +195,11 @@ func _capture_visual_shots() -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 	get_viewport().get_texture().get_image().save_png(out_dir + "/25_tourney.png")
+	_modes_view._league_sub = "Hub"
+	_navigate("LEAGUES")
+	_toggle_drawer(true)
+	await _review_frame("34_league_menu")
+	_toggle_drawer(false)
 	_navigate("HEAD TO HEAD")
 	var match_data := GameStore.start_h2h_match("Legion12", "SEA", 86)
 	_modes_view._show_h2h_popup(_modes_view._match_popup, match_data)
@@ -157,6 +216,8 @@ func _capture_visual_shots() -> void:
 	await get_tree().process_frame
 	get_viewport().get_texture().get_image().save_png(out_dir + "/08_playcall_types.png")
 
+	hud.set_playcall_mode("Play Type", "Run")
+	await _review_frame("35_run")
 	hud.set_playcall_mode("Play Type", "Long Pass")
 	await get_tree().process_frame
 	await get_tree().process_frame
@@ -164,18 +225,33 @@ func _capture_visual_shots() -> void:
 	var pass_plays := GameStore.plays.filter(func(p): return p.get("shortTag", "") == "PASS")
 	var chosen_play: Dictionary = pass_plays[0] if not pass_plays.is_empty() else GameStore.plays[0]
 	_active_gameplay.select_play(chosen_play, true)
-	await get_tree().process_frame
+	await get_tree().create_timer(.55).timeout
+	await _review_frame("36_presnap")
+	hud._play_art.pressed.emit()
+	await get_tree().create_timer(.65).timeout
+	assert(_active_gameplay._cam.position.y > 14)
+	await _review_frame("47_routes")
+	hud._play_art.pressed.emit()
+	await get_tree().create_timer(.5).timeout
 	_active_gameplay.snap_ball()
 	await get_tree().create_timer(1.12).timeout
 	get_viewport().get_texture().get_image().save_png(out_dir + "/06_3d_gameplay.png")
 
+	var pocket: AnimationPlayer = _active_gameplay._player_nodes["o_qb"].get_node("AnimationPlayer")
+	assert(pocket.current_animation == "QB_Set")
+	await _review_frame("42_pocket")
 	_active_gameplay.throw_pass("WR1", true)
 	await get_tree().create_timer(0.22).timeout
 	assert(_active_gameplay.phase == "ballInAir")
 	var passer: AnimationPlayer = _active_gameplay._player_nodes["o_qb"].get_node("AnimationPlayer")
 	assert(passer.current_animation == "QB_Throw")
 	get_viewport().get_texture().get_image().save_png(out_dir + "/11_pass.png")
-	await get_tree().create_timer(0.7).timeout
+	await get_tree().create_timer(float(_active_gameplay.ball_state["dur"])*.54).timeout
+	assert(_active_gameplay.ball_state["z"] > 3 and _active_gameplay.phase == "ballInAir")
+	await _review_frame("43_lob")
+	await get_tree().create_timer(float(_active_gameplay.ball_state["dur"])*.36).timeout
+	await _review_frame("44_arrival")
+	print("Verified pocket stance, release and flight")
 
 	# Capture Handoff sequence mid-mesh (Run Play)
 	_active_gameplay.queue_free()
@@ -201,7 +277,9 @@ func _capture_visual_shots() -> void:
 		await get_tree().create_timer(0.26).timeout
 		assert(float(runner["x"]) > start_x)
 		get_viewport().get_texture().get_image().save_png(out_dir + "/13_runner.png")
-		print("Verified throw, handoff and runner movement")
+		var rb_anim: AnimationPlayer = _active_gameplay._player_nodes["o_hb"].get_node("AnimationPlayer")
+		assert(rb_anim.current_animation == "Cut")
+		print("Verified throw, handoff, juke animation and runner movement")
 
 		# Freeze the actual running pose for the low sideline reference.
 		_active_gameplay.set_physics_process(false)
@@ -216,27 +294,89 @@ func _capture_visual_shots() -> void:
 		_active_gameplay.get_node("GameplayHUDLayer").visible = true
 		_active_gameplay.set_physics_process(true)
 
+		# Put the runner inside the ten for the goal-line camera check.
+		runner["y"] = 94.0
+		runner["x"] = 9.0
+		var pursuit: Dictionary = _active_gameplay._find_player("LB2")
+		pursuit["x"] = 3.0
+		pursuit["y"] = 98.0
+		_active_gameplay.stick_vec = Vector2(0,-1)
+		await get_tree().create_timer(.45).timeout
+		await _review_frame("37_rush")
+		var tackler: Dictionary = _active_gameplay._find_player("LB2")
+		tackler["x"] = runner["x"]
+		tackler["y"] = runner["y"]+.6
+		await get_tree().create_timer(.39).timeout
+		assert(_active_gameplay.phase == "tackling")
+		await _review_frame("38_tackle")
+		await get_tree().create_timer(.52).timeout
+		assert(_active_gameplay.phase != "tackling")
+		print("Verified play preview and post-contact progression")
 	# Capture Defense Playbook & Defense Field Mode
+	_active_gameplay.queue_free()
+	await get_tree().process_frame
+	_launch_3d_match({"kind":"season","game":GameStore.season_campaign.games[0]})
+	await get_tree().process_frame
 	_active_gameplay.is_defense_turn = true
 	_active_gameplay.next_play()
 	await get_tree().process_frame
 	await get_tree().process_frame
 	get_viewport().get_texture().get_image().save_png(out_dir + "/10_defense_playbook.png")
 
+	_active_gameplay.select_play(_active_gameplay._default_play())
+	await get_tree().create_timer(.42).timeout
+	_active_gameplay.snap_ball()
+	await get_tree().create_timer(.25).timeout
+	assert(_active_gameplay._player_nodes.has(_active_gameplay._controlled_def_id))
+	await _review_frame("39_defense")
+	_active_gameplay.queue_free()
+	await get_tree().process_frame
+	_launch_3d_match({"kind":"season","game":GameStore.season_campaign.games[0],"kickReturn":true})
+	await get_tree().create_timer(.9).timeout
+	assert(_active_gameplay.phase == "returnFlight")
+	await _review_frame("40_return")
+	await get_tree().create_timer(2.1).timeout
+	assert(_active_gameplay.phase == "liveRunner" and _active_gameplay._find_ball_carrier()["role"] == "HB")
+	print("Verified defensive assignment and kickoff reception")
+	var kr: Dictionary = _active_gameplay._find_ball_carrier()
+	var kr_anim: AnimationPlayer = _active_gameplay._player_nodes[kr["id"]].get_node("AnimationPlayer")
+	for defender in _active_gameplay.players_state:
+		if not defender["isOffense"]: defender["y"] = 32.0
+	kr["y"] = 78.0
+	_active_gameplay.stick_vec = Vector2(.2,-.8)
+	_active_gameplay.trigger_skill_move("SPIN")
+	await get_tree().create_timer(.24).timeout
+	assert(kr_anim.current_animation == "Spin")
+	await get_tree().create_timer(.56).timeout
+	_active_gameplay.trigger_skill_move("TRUCK")
+	await get_tree().create_timer(.21).timeout
+	assert(kr_anim.current_animation == "Truck")
+	await _review_frame("45_truck")
+	kr["y"] = 99.9
+	var before_score: int = _active_gameplay.user_score
+	await get_tree().create_timer(1.44).timeout
+	assert(_active_gameplay.phase == "touchdown" and kr_anim.current_animation == "Salute")
+	await _review_frame("46_score")
+	await get_tree().create_timer(1.58).timeout
+	assert(_active_gameplay.user_score == before_score+7 and _active_gameplay.phase != "touchdown")
+	print("Verified spin, truck, touchdown animation and single score")
 	_active_gameplay.queue_free()
 	await get_tree().process_frame
 	var kick_event: Dictionary = GameStore.live_events.filter(func(ev): return ev.get("challengeType") == "fgDrill")[0]
 	_launch_3d_match({"kind":"liveEvent", "event":kick_event})
 	await get_tree().process_frame
 	_active_gameplay.select_play({"id":"play_fg", "category":"Special Teams", "name":"Field Goal"})
-	await get_tree().create_timer(.42).timeout
-	get_viewport().get_texture().get_image().save_png(out_dir + "/22_kick.png")
+	await get_tree().create_timer(.5).timeout
+	await _review_frame("41_formation")
+	_active_gameplay.snap_ball()
+	await _review_frame("22_kick")
 	_active_gameplay.kick_aim_deg = 24.0
 	_active_gameplay.perform_swipe_kick(1.0)
 	await get_tree().create_timer(1.76).timeout
 	assert(_active_gameplay.user_score == 0 and _active_gameplay.phase == "playbook")
 	print("Verified wide kick and retry")
 	_active_gameplay.select_play({"id":"play_fg", "category":"Special Teams", "name":"Field Goal"})
+	_active_gameplay.snap_ball()
 	_active_gameplay.perform_swipe_kick(1.0)
 	await get_tree().create_timer(.75).timeout
 	assert(_active_gameplay.phase == "kickFlight" and _active_gameplay.ball_state["z"] > 3.1)
@@ -246,6 +386,11 @@ func _capture_visual_shots() -> void:
 	print("Verified field goal flight and score")
 	get_viewport().get_texture().get_image().save_png(out_dir + "/23_rewards.png")
 	_active_gameplay.queue_free()
+	for sound in AudioFX.get_children():
+		if sound is AudioStreamPlayer:
+			sound.stop()
+	# Let the mixer release the last scoring sound before the capture process exits.
+	await get_tree().create_timer(.25).timeout
 	await get_tree().process_frame
 	await get_tree().process_frame
 	get_tree().quit()
@@ -507,10 +652,7 @@ func _show_pack_reveal(title: String, items: Array) -> void:
 			front = ThemeFactory.make_player_card(it["tpl"], -1, GameStore.is_upgrade_over_lineup(it["tpl"]), card_size)
 		else:
 			var col = GameStore.collectible_by_id.get(it["templateId"], {})
-			var fp := PanelContainer.new(); fp.custom_minimum_size = card_size
-			fp.add_theme_stylebox_override("panel", ThemeFactory.make_flat(ThemeFactory.C_SURFACE_RAISED, ThemeFactory.C_WARNING_TEXT, 2, 4))
-			fp.add_child(ThemeFactory.make_label(col.get("title", "TROPHY").to_upper(), 13, Color.WHITE))
-			front = fp
+			front = ThemeFactory.make_collectible_card(col,card_size)
 		front.visible = false
 		back.pressed.connect(func():
 			back.visible = false

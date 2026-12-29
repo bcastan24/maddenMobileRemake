@@ -308,6 +308,13 @@ func make_player_card(tpl: Dictionary, override_ovr: int = -1, show_high: bool =
 		pip_v.add_child(sq)
 	np_row.add_child(pip_v)
 
+	if tpl.get("boostStat") and int(tpl.get("boostAmount",0)) > 0:
+		var boost := make_label("+%d %s" % [tpl["boostAmount"],tpl["boostStat"]], maxi(10,int(card_size.x*.108)),C_SUCCESS_TEXT,true,true)
+		boost.position = Vector2(5,card_size.y*.615)
+		boost.add_theme_constant_override("outline_size",3)
+		boost.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		root.add_child(boost)
+
 	var foot_bar := ColorRect.new()
 	foot_bar.color = t_col
 	foot_bar.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
@@ -364,3 +371,92 @@ func section_tab(title: String, selected: bool) -> Button:
 	pip.size = Vector2(8,8)
 	tab.add_child(pip)
 	return tab
+
+# Shared by the swap and auction screens. The preview never moves the
+# original card out of the scrolling bench.
+func bench_row(items: Array, select: Callable) -> ScrollContainer:
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size.y = 190
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	scroll.add_child(row)
+	if items.is_empty():
+		row.add_child(make_label("No eligible players on the bench.", 20, C_MUTED))
+	for inst in items:
+		var tpl: Dictionary = GameStore.player_by_id[inst["templateId"]]
+		var item := make_player_card(tpl, -1, false, Vector2(124,164))
+		item.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var pick := Button.new()
+		pick.flat = true
+		pick.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		pick.pressed.connect(select.bind(inst))
+		pick.set_drag_forwarding(func(_at: Vector2):
+			pick.set_drag_preview(make_player_card(tpl, -1, false, Vector2(124,164)))
+			return inst["id"]
+		, Callable(), Callable())
+		item.add_child(pick)
+		row.add_child(item)
+	return scroll
+
+func bench_slot(items: Array, select: Callable, chosen: Dictionary) -> Control:
+	var slot := PanelContainer.new()
+	slot.custom_minimum_size = Vector2(200,264)
+	slot.add_theme_stylebox_override("panel",make_flat(Color("#08070a"),C_BORDER_INPUT,2,0))
+	var title := make_label("DRAG & DROP\nOR TAP A CARD",23,Color.WHITE,true)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	slot.add_child(title)
+	var eligible := {}
+	for inst in items: eligible[inst["id"]] = inst
+	slot.set_drag_forwarding(Callable(),func(_at: Vector2,id): return eligible.has(id),
+		func(_at: Vector2,id): select.call(eligible[id]))
+	if not chosen.is_empty():
+		title.hide()
+		var preview := make_player_card(GameStore.player_by_id[chosen["templateId"]],-1,false,Vector2(184,244))
+		preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		slot.add_child(preview)
+	return slot
+
+func make_collectible_card(tpl: Dictionary, dims: Vector2) -> Control:
+	var tint: Color = TIER_COLORS.get(tpl.get("tier","silver"), C_MUTED)
+	var root := PanelContainer.new()
+	root.custom_minimum_size = dims
+	root.add_theme_stylebox_override("panel",make_flat(Color("#100f14"),tint.darkened(.3),2,0))
+	var col := VBoxContainer.new()
+	var badge := _CollectibleArt.new()
+	badge.tint = tint
+	badge.cup = tpl.get("category") == "trophy"
+	badge.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	col.add_child(badge)
+	var tag := make_label("COLLECTIBLE",int(dims.x*.105),Color.WHITE,true)
+	tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(tag)
+	var name_label := make_label(str(tpl.get("title","Item")).to_upper(),int(dims.x*.123),tint,true)
+	name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(name_label)
+	root.add_child(col)
+	return root
+
+class _CollectibleArt extends Control:
+	var tint: Color
+	var cup: bool
+	func _draw() -> void:
+		var c := size*.5
+		var scale_factor := minf(size.x,size.y)/120.0
+		draw_set_transform(c,0,Vector2.ONE*scale_factor)
+		for i in range(8,0,-1):
+			draw_circle(Vector2.ZERO, i*7,tint.darkened(.9-.04*(8-i)))
+		if cup:
+			for side in [-1,1]:
+				draw_arc(Vector2(side*24,-20),17,0,TAU,36,tint,6,true)
+			draw_line(Vector2.ZERO,Vector2(0,35),tint,8)
+			draw_line(Vector2(-24,37),Vector2(24,37),tint,7)
+			draw_circle(Vector2(0,-12),27,tint)
+			draw_rect(Rect2(-27,-42,54,29),tint)
+			draw_line(Vector2(-17,-36),Vector2(-17,-12),tint.lightened(.48),5)
+		else:
+			draw_colored_polygon(PackedVector2Array([Vector2(0,-50),Vector2(45,0),Vector2(0,50),Vector2(-45,0)]),tint)
+			draw_line(Vector2(-12,0),Vector2(12,0),Color.WHITE,12)
+			draw_line(Vector2(0,-12),Vector2(0,12),Color.WHITE,12)

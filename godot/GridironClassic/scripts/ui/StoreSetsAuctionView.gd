@@ -5,7 +5,10 @@ signal route_requested(route_name: String)
 var _store_cat: String = "Featured"
 var _set_cat: String = "Recommended"
 var _ah_tab: String = "Browse"
-var _ah_query: String = ""
+var _filters := {}
+var _search_panel: PanelContainer
+var _draft := {}
+var _sell_form := {}
 var _detail_modal: PanelContainer
 var _sell_modal: PanelContainer
 
@@ -168,19 +171,35 @@ func _build_sets() -> void:
 		tile.add_child(tv); grid.add_child(tile)
 
 	_detail_modal = PanelContainer.new(); _detail_modal.visible = false
-	_detail_modal.set_anchors_preset(Control.PRESET_CENTER)
-	_detail_modal.offset_left = -512; _detail_modal.offset_right = 512; _detail_modal.offset_top = -242; _detail_modal.offset_bottom = 242
-	_detail_modal.add_theme_stylebox_override("panel", ThemeFactory.make_flat(ThemeFactory.C_SURFACE, ThemeFactory.C_BORDER, 2, 4))
+	_detail_modal.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_detail_modal.add_theme_stylebox_override("panel", ThemeFactory.make_flat(Color("#08090b")))
 	add_child(_detail_modal)
 
 func _open_set_detail(s_def: Dictionary) -> void:
-	for c in _detail_modal.get_children(): c.queue_free()
+	for c in _detail_modal.get_children():
+		_detail_modal.remove_child(c)
+		c.queue_free()
+	var stage := Control.new()
+	_detail_modal.add_child(stage)
+	ThemeFactory.add_stadium(stage)
 	var prog: Dictionary = GameStore.set_progress.get(s_def["id"], {"slots": {}, "done": 0})
 	var filled: int = prog["slots"].size()
 	var tot := int(s_def["reqCount"])
 
 	var v := VBoxContainer.new(); v.add_theme_constant_override("separation", 10)
-	var hdr := HBoxContainer.new(); hdr.add_theme_constant_override("separation", 8)
+	v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	v.offset_left = 20
+	v.offset_right = -20
+	stage.add_child(v)
+	var hdr := HBoxContainer.new()
+	hdr.add_theme_constant_override("separation", 10)
+	hdr.custom_minimum_size.y = 49
+	var page := GameStore.sets.find(s_def)
+	var prev := ThemeFactory.make_button("PREVIOUS","metallic",16)
+	prev.pressed.connect(func(): _open_set_detail(GameStore.sets[wrapi(page-1,0,GameStore.sets.size())]))
+	hdr.add_child(prev)
+	var nxt := ThemeFactory.make_button("NEXT","metallic",16)
+	nxt.pressed.connect(func(): _open_set_detail(GameStore.sets[(page+1)%GameStore.sets.size()]))
 	hdr.add_child(ThemeFactory.make_label("%s (%d/%d)" % [s_def["title"].to_upper(), filled, tot], 20, Color.WHITE, true))
 	var sp := Control.new(); sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL; hdr.add_child(sp)
 	var ab := ThemeFactory.make_button("AUTO ADD", "primary", 13)
@@ -190,34 +209,91 @@ func _open_set_detail(s_def: Dictionary) -> void:
 	cb.pressed.connect(func(): GameStore.claim_set(s_def); _detail_modal.visible = false; show_sets())
 	var xb := ThemeFactory.make_button("X", "danger", 13)
 	xb.pressed.connect(func(): _detail_modal.visible = false; show_sets())
-	hdr.add_child(ab); hdr.add_child(cb); hdr.add_child(xb)
+	hdr.add_child(ab); hdr.add_child(cb); hdr.add_child(nxt); hdr.add_child(xb)
 	v.add_child(hdr)
 
 	var mid := HBoxContainer.new(); mid.add_theme_constant_override("separation", 16)
-	var slot_grid := GridContainer.new(); slot_grid.columns = 5; slot_grid.add_theme_constant_override("h_separation", 8); slot_grid.add_theme_constant_override("v_separation", 8)
-	slot_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	for idx in range(1, tot + 1):
-		var is_f: bool = prog["slots"].has(str(idx))
-		var sb := ThemeFactory.make_button("FILLED #%d" % idx if is_f else "+ SLOT #%d" % idx, "success" if is_f else "metallic", 12)
-		sb.custom_minimum_size = Vector2(130, 106)
-		sb.pressed.connect(func():
-			if is_f: GameStore.unslot_set(s_def, idx)
-			else: GameStore.slot_set_item(s_def, idx)
+	mid.alignment = BoxContainer.ALIGNMENT_CENTER
+	mid.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var slot_grid := GridContainer.new()
+	slot_grid.columns = 5
+	slot_grid.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var collectible: bool = s_def["reqKind"] == "collectible"
+	var cid: String = s_def.get("reqId","")
+	var dims := Vector2(112,151)
+	var empty := -1
+	for idx in range(1,tot+1):
+		var item: Dictionary = prog["slots"].get(str(idx),{})
+		var slot := Control.new()
+		slot.custom_minimum_size = dims
+		slot_grid.add_child(slot)
+		if item.is_empty():
+			if empty == -1: empty = idx
+			if collectible:
+				var ghost := ThemeFactory.make_collectible_card(GameStore.collectible_by_id[cid],dims)
+				ghost.modulate = Color(1,1,1,.35)
+				slot.add_child(ghost)
+		else:
+			slot.add_child(_set_card(collectible,item["id"],dims))
+		var hit := Button.new()
+		hit.flat = true
+		hit.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		if item.is_empty() and not collectible: hit.text = str(s_def["reqTier"]).to_upper()
+		hit.pressed.connect(func():
+			if item.is_empty(): GameStore.slot_set_item(s_def,idx)
+			else: GameStore.unslot_set(s_def,idx)
 			_open_set_detail(s_def)
 		)
-		slot_grid.add_child(sb)
-	var tray := ScrollContainer.new()
-	tray.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	tray.custom_minimum_size.y = 336
-	tray.add_child(slot_grid)
-	mid.add_child(tray)
-
-	if not s_def.get("rewardPlayerId", "").is_empty():
-		var rtpl = GameStore.player_by_id.get(s_def["rewardPlayerId"], {})
-		if not rtpl.is_empty():
-			mid.add_child(ThemeFactory.make_player_card(rtpl, -1, false, Vector2(230, 306)))
+		hit.set_drag_forwarding(Callable(),
+			func(_pos,data): return item.is_empty() and data is Dictionary and data.get("set") == s_def["id"],
+			func(_pos,data):
+				GameStore.slot_set_item(s_def,idx,data["player"])
+				_open_set_detail(s_def)
+		)
+		slot.add_child(hit)
+	mid.add_child(slot_grid)
+	mid.add_child(ThemeFactory.make_label(">>",32,Color.WHITE,true))
+	var reward: Control
+	if not s_def.get("rewardPlayerId","").is_empty():
+		reward = ThemeFactory.make_player_card(GameStore.player_by_id[s_def["rewardPlayerId"]],-1,false,Vector2(220,294))
+	elif not s_def.get("rewardCollectibleId","").is_empty():
+		reward = _set_card(true,s_def["rewardCollectibleId"],Vector2(220,294))
+	if reward:
+		reward.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		mid.add_child(reward)
 	v.add_child(mid)
-	_detail_modal.add_child(v)
+	var ids := []
+	if collectible:
+		for i in range(mini(tot,int(GameStore.collectibles_inv.get(cid,0)))): ids.append(cid)
+	else:
+		for inst in GameStore.player_instances:
+			if inst["status"] == "bench" and GameStore.player_by_id[inst["templateId"]]["tier"] == s_def["reqTier"]:
+				ids.append(inst["id"])
+	v.add_child(ThemeFactory.make_label("NO ELIGIBLE ITEMS ON THE BENCH" if ids.is_empty() else "BENCH     TAP OR DRAG AN ITEM INTO AN AVAILABLE SLOT",18,Color.WHITE,true))
+	var tray := ScrollContainer.new()
+	tray.custom_minimum_size.y = 155
+	var cards := HBoxContainer.new()
+	tray.add_child(cards)
+	v.add_child(tray)
+	for id in ids:
+		var player: String = "" if collectible else id
+		var tile := Control.new()
+		tile.custom_minimum_size = Vector2(96,128)
+		tile.add_child(_set_card(collectible,id,tile.custom_minimum_size))
+		var hit := Button.new()
+		hit.flat = true
+		hit.disabled = empty == -1
+		hit.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		hit.pressed.connect(func():
+			GameStore.slot_set_item(s_def,empty,player)
+			_open_set_detail(s_def)
+		)
+		hit.set_drag_forwarding(func(_pos):
+			hit.set_drag_preview(_set_card(collectible,id,Vector2(96,128)))
+			return {"set":s_def["id"],"player":player}
+		,Callable(),Callable())
+		tile.add_child(hit)
+		cards.add_child(tile)
 	_detail_modal.visible = true
 
 # --- S13-S15 AUCTION HOUSE ---
@@ -232,13 +308,9 @@ func _build_auctions() -> void:
 		var b := ThemeFactory.section_tab(tb, _ah_tab == tb)
 		b.pressed.connect(func(): _ah_tab = tb; show_auctions())
 		hb.add_child(b)
-	var sq := LineEdit.new(); sq.custom_minimum_size = Vector2(180, 32); sq.placeholder_text = "Filter name..."
-	sq.text = _ah_query
-	sq.add_theme_stylebox_override("normal", ThemeFactory.make_flat(ThemeFactory.C_BG, ThemeFactory.C_BORDER, 1, 2))
-	sq.add_theme_color_override("font_color", Color.WHITE)
-	sq.text_submitted.connect(func(txt): _ah_query = txt; show_auctions())
-	hb.add_child(sq)
-
+	var search := ThemeFactory.make_button("SEARCH" if _filters.is_empty() else "EDIT SEARCH", "metallic", 17, ThemeFactory.C_ACCENT_TEXT)
+	search.pressed.connect(_open_search)
+	hb.add_child(search)
 	var sell_b := ThemeFactory.make_button("SELL PLAYER", "success", 13)
 	sell_b.pressed.connect(func(): _open_sell_modal())
 	var ref_b := ThemeFactory.make_button("REFRESH", "metallic", 13)
@@ -257,8 +329,7 @@ func _build_auctions() -> void:
 		if _ah_tab == "Browse" and lot["status"] != "active": continue
 		var tpl: Dictionary = GameStore.player_by_id.get(lot["templateId"], {})
 		if tpl.is_empty(): continue
-		if not _ah_query.is_empty() and not (tpl["firstName"] + " " + tpl["lastName"]).to_lower().contains(_ah_query.to_lower()): continue
-
+		if not _matches_lot(tpl,lot): continue
 		var p := PanelContainer.new(); p.custom_minimum_size = Vector2(260, 526)
 		p.add_theme_stylebox_override("panel", ThemeFactory.make_flat(Color("#0e0b0f"), ThemeFactory.C_SUCCESS_TEXT if lot["status"] == "sold" else ThemeFactory.C_BORDER, 2, 3))
 		var cv := VBoxContainer.new(); cv.alignment = BoxContainer.ALIGNMENT_CENTER; cv.add_theme_constant_override("separation", 6)
@@ -286,44 +357,220 @@ func _build_auctions() -> void:
 			br.add_child(bb); br.add_child(bn); cv.add_child(br)
 		p.add_child(cv); row.add_child(p)
 
-	_sell_modal = PanelContainer.new(); _sell_modal.visible = false
-	_sell_modal.set_anchors_preset(Control.PRESET_CENTER)
-	_sell_modal.offset_left = -330; _sell_modal.offset_right = 330; _sell_modal.offset_top = -150; _sell_modal.offset_bottom = 150
-	_sell_modal.add_theme_stylebox_override("panel", ThemeFactory.make_flat(ThemeFactory.C_SURFACE, ThemeFactory.C_BORDER, 2, 4))
+	if row.get_child_count() == 0:
+		row.add_child(ThemeFactory.make_label("No auctions match this selection.",24,Color.WHITE,true))
+	_sell_modal = PanelContainer.new()
+	_sell_modal.hide()
+	_sell_modal.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_sell_modal.add_theme_stylebox_override("panel",ThemeFactory.make_flat(Color.BLACK,ThemeFactory.C_BORDER,1,0))
 	add_child(_sell_modal)
 
-func _open_sell_modal() -> void:
+func _matches_lot(tpl: Dictionary, lot: Dictionary) -> bool:
+	var full := "%s %s" % [tpl["firstName"], tpl["lastName"]]
+	var query := str(_filters.get("name","")).strip_edges().to_lower()
+	if not query.is_empty() and not full.to_lower().contains(query): return false
+	if not _filters.get("positions",[]).is_empty() and tpl["position"] not in _filters["positions"]: return false
+	for key in ["teamAbbr","tier"]:
+		if _filters.get(key,"") != "" and tpl[key] != _filters[key]: return false
+	for bounds in [["ovr",tpl["baseOvr"]],["price",lot["buyNowPrice"]]]:
+		for side in ["low","high"]:
+			var x := str(_filters.get(bounds[0]+side,""))
+			if x.is_empty(): continue
+			if side == "low" and int(bounds[1]) < int(x): return false
+			if side == "high" and int(bounds[1]) > int(x): return false
+	return true
+
+func _open_search() -> void:
+	_draft = _filters.duplicate(true)
+	_search_panel = PanelContainer.new()
+	_search_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_search_panel.add_theme_stylebox_override("panel",ThemeFactory.make_flat(Color(0,0,0,.68),Color.TRANSPARENT,0,0))
+	add_child(_search_panel)
+	_search_page(false)
+
+func _search_page(positions: bool) -> void:
+	for child in _search_panel.get_children(): child.queue_free()
+	var modal := PanelContainer.new()
+	modal.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	modal.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	modal.custom_minimum_size = Vector2(782,564)
+	modal.add_theme_stylebox_override("panel",ThemeFactory.make_flat(Color("#eeeaf0"),Color.BLACK,4,0))
+	_search_panel.add_child(modal)
+	var v := VBoxContainer.new()
+	modal.add_child(v)
+	var header := HBoxContainer.new()
+	var title := ThemeFactory.make_label("SELECT POSITIONS" if positions else "SEARCH",34,ThemeFactory.C_ON_MODAL,true)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(title)
+	var close := ThemeFactory.make_button("X","light",20)
+	close.pressed.connect(func(): _search_panel.queue_free())
+	header.add_child(close)
+	v.add_child(header)
+	var body := PanelContainer.new()
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_theme_stylebox_override("panel",ThemeFactory.make_flat(Color("#0c0a0d"),Color.BLACK,2,0))
+	v.add_child(body)
+	var picked: Array = _draft.get("positions",[]).duplicate()
+	var issue := ThemeFactory.make_label("",14,ThemeFactory.C_DANGER)
+	if positions:
+		var sections := GridContainer.new()
+		sections.columns = 2
+		sections.add_theme_constant_override("h_separation",34)
+		body.add_child(sections)
+		for section in [["OFFENSE",["WR","OT","OG","C","TE","QB","HB","FB"]],["DEFENSE",["CB","S","OLB","MLB","DE","DT"]],["SPECIAL TEAMS",["K","KR","P","PR"]]]:
+			var block := VBoxContainer.new()
+			var all := ThemeFactory.make_button(section[0],"metallic",17)
+			var buttons := GridContainer.new()
+			buttons.columns = 4
+			block.add_child(all)
+			block.add_child(buttons)
+			sections.add_child(block)
+			for pos in section[1]:
+				var b := ThemeFactory.make_button(pos,"metallic",17)
+				b.toggle_mode = true
+				b.custom_minimum_size = Vector2(82,62)
+				b.add_theme_stylebox_override("pressed",ThemeFactory.make_flat(Color("#21537b"),Color.WHITE,2,0))
+				b.button_pressed = picked.has(pos)
+				b.toggled.connect(func(active):
+					if active: picked.append(pos)
+					else: picked.erase(pos))
+				buttons.add_child(b)
+			all.pressed.connect(func():
+				var enabled: bool = not section[1].all(func(pos): return picked.has(pos))
+				for child in buttons.get_children(): child.button_pressed = enabled)
+	else:
+		var rows := VBoxContainer.new()
+		body.add_child(rows)
+		for spec in [["Player Name","name"],["OVR Rating","ovrlow","ovrhigh"],["Buy Now Price","pricelow","pricehigh"],["Team","teamAbbr"],["Type","tier"],["Position","positions"]]:
+			var row := HBoxContainer.new()
+			row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+			var label := ThemeFactory.make_label(spec[0],20,Color.WHITE)
+			label.custom_minimum_size.x = 214
+			row.add_child(label)
+			rows.add_child(row)
+			for key in spec.slice(1):
+				var control: Control
+				if key == "positions":
+					var edit := ThemeFactory.make_button("EDIT    ·    "+("ANY" if picked.is_empty() else "%d SELECTED" % picked.size()),"metallic",16,ThemeFactory.C_ACCENT_TEXT)
+					edit.pressed.connect(func(): _search_page(true))
+					control = edit
+				elif key in ["tier","teamAbbr"]:
+					var options := OptionButton.new()
+					var values: Array = ThemeFactory.TIER_COLORS.keys() if key == "tier" else GameStore.team_by_abbr.keys()
+					values.push_front("")
+					for value in values: options.add_item("Any" if value == "" else value.to_upper())
+					options.selected = values.find(_draft.get(key,""))
+					options.item_selected.connect(func(index): _draft[key] = values[index])
+					control = options
+				else:
+					var field := LineEdit.new()
+					field.text = _draft.get(key,"")
+					field.placeholder_text = "Enter a name" if key == "name" else ("Min" if key.ends_with("low") else "Max")
+					field.text_changed.connect(func(txt): _draft[key] = txt.strip_edges())
+					control = field
+				control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				control.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+				control.custom_minimum_size.y = 46
+				row.add_child(control)
+			var clear := ThemeFactory.make_button("RESET","metallic",14,ThemeFactory.C_DANGER_TEXT)
+			clear.pressed.connect(func():
+				for key in spec.slice(1): _draft.erase(key)
+				_search_page(false))
+			row.add_child(clear)
+	v.add_child(issue)
+	var footer := HBoxContainer.new()
+	v.add_child(footer)
+	var reset := ThemeFactory.make_button("RESET" if positions else "RESET ALL","light",18)
+	reset.pressed.connect(func():
+		if positions: _draft.erase("positions")
+		else: _draft.clear()
+		_search_page(positions))
+	var apply := ThemeFactory.make_button("SAVE" if positions else "SEARCH","light",18,ThemeFactory.C_ACCENT_TEXT)
+	apply.pressed.connect(func():
+		if positions:
+			_draft["positions"] = picked
+			_search_page(false)
+			return
+		for key in ["ovr","price"]:
+			var lo := str(_draft.get(key+"low",""))
+			var hi := str(_draft.get(key+"high",""))
+			for val in [lo,hi]:
+				if not val.is_empty() and (not val.is_valid_int() or int(val)<0 or (key=="ovr" and int(val)>99)):
+					issue.text = "Enter a valid rating or price."
+					return
+			if not hi.is_empty() and int(hi)<int(lo):
+				issue.text = "Maximum must be at least the minimum."
+				return
+		_filters = _draft.duplicate(true)
+		show_auctions())
+	for btn in [reset,apply]:
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn.custom_minimum_size.y = 54
+		footer.add_child(btn)
+
+func _open_sell_modal(chosen: Dictionary = {}) -> void:
+	if not _sell_modal.visible: _sell_form = {"bid":"", "buy":"", "hours":4}
 	for c in _sell_modal.get_children(): c.queue_free()
-	var v := VBoxContainer.new(); v.add_theme_constant_override("separation", 10)
+	ThemeFactory.add_stadium(_sell_modal)
+	var items := GameStore.player_instances.filter(func(inst): return inst["status"]=="bench" and GameStore.player_by_id[inst["templateId"]].get("isAuctionable",true))
+	var choose := func(inst): _open_sell_modal(inst)
+	var v := VBoxContainer.new()
 	var h := HBoxContainer.new()
-	h.add_child(ThemeFactory.make_label("SELL BENCH PLAYER (10% TAX)", 18, Color.WHITE, true))
-	var sp := Control.new(); sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL; h.add_child(sp)
-	var xb := ThemeFactory.make_button("CLOSE", "danger", 12); xb.pressed.connect(func(): _sell_modal.visible = false)
-	h.add_child(xb); v.add_child(h)
+	h.add_child(ThemeFactory.make_label("SELL ITEMS",28,Color.WHITE,true))
+	var fee := ThemeFactory.make_label("AUCTION FEE     10% of the winning bid",17,Color.WHITE)
+	fee.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	fee.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h.add_child(fee)
+	var close := ThemeFactory.make_button("BACK","metallic",17)
+	close.pressed.connect(func(): _sell_modal.hide())
+	h.add_child(close)
+	v.add_child(h)
+	var stage := HBoxContainer.new()
+	stage.alignment = BoxContainer.ALIGNMENT_CENTER
+	stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	stage.add_theme_constant_override("separation",40)
+	var slot := ThemeFactory.bench_slot(items,choose,chosen)
+	slot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	stage.add_child(slot)
+	var form := GridContainer.new()
+	form.columns = 2
+	form.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	form.add_theme_constant_override("v_separation",14)
+	form.add_theme_constant_override("h_separation",16)
+	for label in ["STARTING BID","BUY NOW PRICE"]: form.add_child(ThemeFactory.make_label(label,24,Color.WHITE,true))
+	for key in ["bid","buy"]:
+		var field := LineEdit.new()
+		field.custom_minimum_size = Vector2(270,56)
+		field.placeholder_text = "0"
+		field.text = _sell_form[key]
+		field.text_changed.connect(func(txt): _sell_form[key]=txt.strip_edges())
+		form.add_child(field)
+	var hours := OptionButton.new()
+	for n in [4,8,12,24]: hours.add_item("%d HOURS" % n,n)
+	hours.selected = hours.get_item_index(_sell_form["hours"])
+	hours.item_selected.connect(func(idx): _sell_form["hours"]=hours.get_item_id(idx))
+	form.add_child(hours)
+	var reset := ThemeFactory.make_button("RESET ALL","metallic",17)
+	reset.pressed.connect(func(): _sell_modal.hide(); _open_sell_modal())
+	form.add_child(reset)
+	var note := ThemeFactory.make_label("Select a player." if chosen.is_empty() else "Minimum bid   100",16,ThemeFactory.C_WARNING_TEXT)
+	form.add_child(note)
+	var post := ThemeFactory.make_button("POST AUCTION","metallic",18,ThemeFactory.C_ACCENT_TEXT)
+	post.disabled = chosen.is_empty()
+	post.custom_minimum_size.y = 64
+	post.pressed.connect(func():
+		if not _sell_form["bid"].is_valid_int() or not _sell_form["buy"].is_valid_int() or not GameStore.post_auction(chosen["id"],int(_sell_form["bid"]),int(_sell_form["buy"]),_sell_form["hours"]):
+			note.text = "Bid ≥ 100. Buy Now > bid.")
+	form.add_child(post)
+	stage.add_child(form)
+	v.add_child(stage)
+	v.add_child(ThemeFactory.make_label("%d ITEMS" % items.size(),18,Color.WHITE,true))
+	v.add_child(ThemeFactory.bench_row(items,choose))
+	_sell_modal.add_child(v)
+	_sell_modal.show()
 
-	var sc := ScrollContainer.new(); sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var row := HBoxContainer.new(); row.add_theme_constant_override("separation", 10)
-	sc.add_child(row); v.add_child(sc)
-	var picked := {"id": ""}
-	var cards_ref := []
-	for inst in GameStore.player_instances:
-		if inst["status"] != "bench": continue
-		var tpl: Dictionary = GameStore.player_by_id[inst["templateId"]]
-		if not tpl.get("isAuctionable", true): continue
-		var card := ThemeFactory.make_player_card(tpl, -1, false, Vector2(98, 134))
-		var hit := Button.new(); hit.flat = true; hit.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		hit.pressed.connect(func(): picked["id"] = inst["id"]; for cr in cards_ref: cr.modulate = Color.WHITE; card.modulate = Color(1.2, 1.2, 0.8))
-		card.add_child(hit); row.add_child(card); cards_ref.append(card)
-
-	var form := HBoxContainer.new(); form.add_theme_constant_override("separation", 8)
-	var s_in := LineEdit.new(); s_in.text = "2000"; s_in.custom_minimum_size = Vector2(90, 32)
-	var b_in := LineEdit.new(); b_in.text = "4500"; b_in.custom_minimum_size = Vector2(90, 32)
-	var pb := ThemeFactory.make_button("POST AUCTION (4H)", "success", 13)
-	pb.pressed.connect(func():
-		if not picked["id"].is_empty() and GameStore.post_auction(picked["id"], int(s_in.text), int(b_in.text), 4):
-			_sell_modal.visible = false; show_auctions()
-	)
-	form.add_child(ThemeFactory.make_label("START:", 12)); form.add_child(s_in)
-	form.add_child(ThemeFactory.make_label("BIN:", 12)); form.add_child(b_in)
-	form.add_child(pb); v.add_child(form)
-	_sell_modal.add_child(v); _sell_modal.visible = true
+func _set_card(collectible: bool, id: String, dims: Vector2) -> Control:
+	if collectible:
+		return ThemeFactory.make_collectible_card(GameStore.collectible_by_id[id],dims)
+	var inst := GameStore.get_instance(id)
+	return ThemeFactory.make_player_card(GameStore.player_by_id[inst["templateId"]],-1,false,dims)

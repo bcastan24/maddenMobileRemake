@@ -63,6 +63,13 @@ var _cam: Camera3D
 var _scoreboard: Label3D
 var _last_board_state := Vector3i(-1, -1, -1)
 var _move_time := 0.0
+var _move_duration := .38
+var _spin_start := 0.0
+var _spin_side := 1.0
+var _score_time := 0.0
+var _score_reason := ""
+const RELEASE_TIME := .22
+const TOUCHDOWN_TIME := 2.85
 var _move_dir := Vector2.ZERO
 var _move_kind := ""
 var _player_scene: PackedScene
@@ -78,7 +85,12 @@ var _clock_accum: float = 0.0
 var _skill_cd: float = 0.0
 var _cam_shake: float = 0.0
 
+var _opening_return := false
+var _return_time := 0.0
+var play_clock := 25.0
+
 func configure_match(ctx: Dictionary) -> void:
+	_opening_return = ctx.get("kickReturn",false)
 	mode_kind = ctx.get("kind", "liveEvent")
 	user_team = GameStore.team_by_abbr.get(GameStore.profile.get("favoriteTeam", "KC"), GameStore.teams[0])
 	offense_ovr = int(GameStore.computed_ovr.get("off", 75))
@@ -128,7 +140,10 @@ func _ready() -> void:
 	_build_environment_and_lights()
 	_build_stadium_and_turf()
 	_player_scene = load("res://assets/models/player_rigged.glb")
-	select_play(_default_play(), false)
+	if _opening_return and mode_kind == "season" and not is_defense_turn:
+		_begin_return()
+	else:
+		select_play(_default_play(), false)
 	AudioFX.set_crowd_active(true)
 
 func _exit_tree() -> void:
@@ -227,13 +242,22 @@ func _build_stadium_and_turf() -> void:
 		ep.size = Vector2(50.5, 9.6)
 		var em := StandardMaterial3D.new()
 		var col := Color(side_cfg["hex"])
-		col.a = 0.85
 		em.albedo_color = col
-		em.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		ep.material = em
 		ez.mesh = ep
 		ez.position = Vector3(0, 0.02, side_cfg["z"])
 		add_child(ez)
+		var team := user_team if ez.position.z > 0 else cpu_team
+		var lettering := Label3D.new()
+		lettering.text = str(team.get("name","")).to_upper()
+		lettering.font = ThemeFactory.font_display
+		lettering.font_size = 160
+		lettering.pixel_size = minf(.052, 44.0 / maxf(1,lettering.font.get_string_size(lettering.text,HORIZONTAL_ALIGNMENT_LEFT,-1,160).x))
+		lettering.modulate = Color.WHITE if col.get_luminance() < .65 else Color("#17223b")
+		lettering.outline_size = 5
+		lettering.position = ez.position + Vector3.UP * .055
+		lettering.rotation_degrees = Vector3(-90,180 if ez.position.z > 0 else 0,0)
+		add_child(lettering)
 		_spawn_goalpost(Vector3(0, 0, side_cfg["gp_z"]))
 
 	_los_bar = _make_field_bar(Color("#273bba"), 0.25)
@@ -242,7 +266,7 @@ func _build_stadium_and_turf() -> void:
 	_route_group = Node3D.new()
 	add_child(_route_group)
 
-	_carrier_ring = _make_ring(Color("#FACC15"), 0.92)
+	_carrier_ring = _make_ring(Color("#29b467"), .86)
 	_target_ring = _make_ring(Color("#38BDF8"), 1.3)
 	_target_ring.visible = false
 
@@ -278,13 +302,13 @@ func _make_field_bar(col: Color, width_z: float) -> MeshInstance3D:
 func _make_ring(col: Color, rad: float) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	var tm := TorusMesh.new()
-	tm.inner_radius = rad * 0.8
+	tm.inner_radius = rad * 0.935
 	tm.outer_radius = rad
 	var m := StandardMaterial3D.new()
 	m.albedo_color = col
 	m.emission_enabled = true
 	m.emission = col
-	m.emission_energy_multiplier = 1.2
+	m.emission_energy_multiplier = .55
 	tm.material = m
 	mi.mesh = tm
 	mi.position = Vector3(0, 0.05, 0)
@@ -296,6 +320,8 @@ func _world_pos(x: float, y: float, height: float = 0.0) -> Vector3:
 
 func select_play(play: Dictionary, enter_presnap: bool = true, keep_flip: bool = false) -> void:
 	selected_play = play
+	play_clock = 25.0
+	_elapsed_play = 0.0
 	_move_time = 0.0
 	_ball_node.rotation = Vector3.ZERO
 	_skill_cd = 0.0
@@ -304,7 +330,7 @@ func select_play(play: Dictionary, enter_presnap: bool = true, keep_flip: bool =
 	was_countered = false
 	if is_defense_turn:
 		var def_r: String = play.get("defRole", "LB2")
-		_controlled_def_id = "d_" + def_r.to_lower()
+		_controlled_def_id = "d_" + def_r.replace("MLB","LB").to_lower()
 	_setup_formation(play)
 	if not enter_presnap:
 		phase = "playbook"
@@ -313,12 +339,15 @@ func select_play(play: Dictionary, enter_presnap: bool = true, keep_flip: bool =
 	if play.get("id", "") == "play_fg":
 		kick_aim_deg = 0.0
 		kick_power_fill = 0.0
-		phase = "kickingWedge"
+		phase = "preSnap"
 		for c in _route_group.get_children(): c.queue_free()
 		var kicker := _find_player("QB")
-		kicker["x"] = -.11
-		kicker["y"] = ball_yardline - 7.55
+		kicker["x"] = 1.75
+		kicker["y"] = ball_yardline - 9.4
 		kicker["hasBall"] = false
+		var holder := _find_player("HB")
+		holder["x"] = -.72
+		holder["y"] = ball_yardline - 7.0
 		ball_state["y"] = ball_yardline - 7.0
 		ball_state["z"] = .19
 		_ball_node.rotation.x = PI/2
@@ -333,12 +362,16 @@ func select_play(play: Dictionary, enter_presnap: bool = true, keep_flip: bool =
 	phase_changed.emit(phase)
 
 func flip_play() -> void:
-	if phase != "preSnap": return
+	if phase != "preSnap" or selected_play.get("id") == "play_fg": return
 	play_flipped = not play_flipped
 	_setup_formation(selected_play)
 
 func snap_ball() -> void:
 	if phase != "preSnap": return
+	if selected_play.get("id") == "play_fg":
+		phase = "kickingWedge"
+		phase_changed.emit(phase)
+		return
 	for c in _route_group.get_children():
 		c.queue_free()
 	_elapsed_play = 0.0
@@ -408,13 +441,15 @@ func throw_pass(role: String, is_lob: bool, lead: Vector2 = Vector2.ZERO) -> voi
 
 	var lead_x := clampf(lead.x * 0.08, -6.0, 6.0)
 	var lead_y := clampf(-lead.y * 0.08, -2.0, 8.0)
-	var t_lead := 0.78 if is_lob else 0.42
+	var distance := Vector2(tgt["x"]-qb["x"],tgt["y"]-qb["y"]).length()
+	var duration := clampf(.34 + distance / 25.0,.68,1.78) if is_lob else clampf(.19 + distance / 34.0,.36,1.05)
+	var t_lead := minf(1.5, duration + RELEASE_TIME - .08)
 	ball_state = {
 		"x": qb["x"], "y": qb["y"], "z": 2.0,
 		"sx": qb["x"], "sy": qb["y"],
 		"tx": clampf(tgt["x"] + tgt["vx"] * t_lead + lead_x, -24.0, 24.0),
 		"ty": minf(108.0, tgt["y"] + tgt["vy"] * t_lead + lead_y),
-		"p": 0.0, "dur": 0.85 if is_lob else 0.45, "lob": is_lob, "target": tgt["id"]
+		"p": 0.0, "release": RELEASE_TIME, "dur": duration, "lob": is_lob, "target": tgt["id"]
 	}
 	for i in range(players_state.size()):
 		players_state[i]["hasBall"] = false
@@ -431,10 +466,17 @@ func trigger_skill_move(move_name: String) -> void:
 	_skill_cd = 0.75
 	banner_triggered.emit(move_name, false)
 	_move_kind = move_name
-	_move_time = 0.38
+	_move_duration = .38 if move_name == "JUKE" else .46
+	_move_time = _move_duration
 	var carrier := _find_ball_carrier()
 	var side := signf(stick_vec.x) if absf(stick_vec.x) > 0.15 else (-1.0 if float(carrier.get("x", 0)) > 0 else 1.0)
-	_move_dir = Vector2(side * 6.5, 0) if move_name == "JUKE" else Vector2(0, 5.0)
+	_spin_side = side
+	if _player_nodes.has(carrier.get("id")):
+		_spin_start = _player_nodes[carrier["id"]].rotation.y
+	match move_name:
+		"JUKE": _move_dir = Vector2(side * 6.5, 0)
+		"SPIN": _move_dir = Vector2(side * 3.7,1.3)
+		_: _move_dir = Vector2(0,3.4)
 
 var _kick_time := 0.0
 
@@ -487,6 +529,11 @@ func next_play() -> void:
 	phase_changed.emit(phase)
 
 func _physics_process(delta: float) -> void:
+	if phase == "preSnap":
+		play_clock = maxf(0,play_clock-delta)
+		if play_clock == 0.0: snap_ball()
+	elif phase == "returnFlight":
+		_step_return(delta)
 	var board_state := Vector3i(user_score, cpu_score, clock_sec)
 	if board_state != _last_board_state:
 		_last_board_state = board_state
@@ -496,13 +543,24 @@ func _physics_process(delta: float) -> void:
 
 	_move_time = maxf(0.0, _move_time - delta)
 	_sync_3d_visuals(delta)
+	if phase == "touchdown":
+		_step_touchdown(delta)
+		return
 	if phase == "kickFlight":
 		_advance_kick(delta)
 		return
 
 	if phase == "tackling":
 		_tackle_t += delta
-		if _tackle_t >= 0.62:
+		# Keep the spot at first contact while the pair slides to a stop.
+		if _tackle_result.has("momentum"):
+			var shift: Vector2 = _tackle_result["momentum"] * delta * maxf(0,1.0-_tackle_t/.44)
+			for participant in [_tackle_result["runner"],_tackle_result["defender"]]:
+				participant["x"] = clampf(participant["x"]+shift.x,-26.5,26.5)
+				participant["y"] += shift.y
+			ball_state["x"] = _tackle_result["runner"]["x"]
+			ball_state["y"] = _tackle_result["runner"]["y"]
+		if _tackle_t >= .82:
 			_end_play(_tackle_result["yards"], _tackle_result["td"], _tackle_result["turnover"], _tackle_result["reason"])
 		return
 
@@ -552,6 +610,7 @@ func _physics_process(delta: float) -> void:
 
 	var flip_s := -1.0 if play_flipped else 1.0
 	var pocket_lock := 0.35 if was_countered else 2.6
+	if selected_play.get("id") == "kick_return": pocket_lock = 0.0
 
 	for i in range(players_state.size()):
 		var p = players_state[i]
@@ -587,7 +646,7 @@ func _physics_process(delta: float) -> void:
 					var spd := 6.2 + (float(p["spd"]) - 70.0) * 0.075 + (1.2 if auto_sprint else 0.0)
 					var desired := Vector2(stick_vec.x, -stick_vec.y).limit_length() * spd
 					if _move_time > 0:
-						desired += _move_dir * sin(PI * _move_time / 0.38)
+						desired += _move_dir * sin(PI * _move_time / _move_duration)
 					var velocity := Vector2(p["vx"], p["vy"]).move_toward(desired, delta * (62.0 if _move_time > 0 else 36.0))
 					p["vx"] = velocity.x
 					p["vy"] = velocity.y
@@ -599,6 +658,11 @@ func _physics_process(delta: float) -> void:
 			ball_state["x"] = p["x"] + 0.25
 			ball_state["y"] = p["y"]
 			ball_state["z"] = 1.18
+		elif p["isOffense"] and selected_play.get("id") == "kick_return":
+			# Return blockers advance from their lanes instead of retreating to the old line.
+			var lead := _find_player("HB")
+			p["vy"] = clampf((float(lead["y"])+8.0-p["y"])*1.6,0,7.3)
+			p["y"] = minf(105,p["y"]+delta*p["vy"])
 		elif p["isOffense"] and str(p["role"]).begins_with("OL"):
 			var tgt_y := float(ball_yardline) - (1.6 if phase == "liveQB" else -0.4)
 			p["vy"] = (tgt_y - p["y"]) * 2.5
@@ -607,7 +671,7 @@ func _physics_process(delta: float) -> void:
 		elif phase == "ballInAir" and p["id"] == ball_state["target"]:
 			# Break off the route to meet the lead pass, within running speed.
 			var gap := Vector2(ball_state["tx"] - p["x"], ball_state["ty"] - p["y"])
-			var remaining := maxf(delta, (1.0 - float(ball_state["p"])) * float(ball_state["dur"]))
+			var remaining := maxf(delta, float(ball_state["release"]) + (1.0 - float(ball_state["p"])) * float(ball_state["dur"]))
 			var pursuit := (gap / remaining).limit_length(7.2 + (float(p["spd"]) - 70.0) * 0.075)
 			p["vx"] = pursuit.x
 			p["vy"] = pursuit.y
@@ -660,7 +724,7 @@ func _physics_process(delta: float) -> void:
 				"sx": qb["x"], "sy": qb["y"],
 				"tx": clampf(tgt["x"] + tgt["vx"] * 0.45, -24.0, 24.0),
 				"ty": minf(105.0, tgt["y"] + tgt["vy"] * 0.45),
-				"p": 0.0, "dur": 0.55, "lob": false, "target": tgt["id"]
+				"p": 0.0, "release": RELEASE_TIME, "dur": 0.55, "lob": false, "target": tgt["id"]
 			}
 			for j in range(players_state.size()):
 				players_state[j]["hasBall"] = false
@@ -679,28 +743,47 @@ func _physics_process(delta: float) -> void:
 
 	# Ball flight
 	if phase == "ballInAir":
+		if ball_state["release"] > 0:
+			ball_state["release"] = maxf(0.0,ball_state["release"]-delta)
+			# Launch from the throwing hand at the end of the windup.
+			var release := _ball_node.position
+			ball_state["sx"] = release.x
+			ball_state["sy"] = 50.0-release.z
+			ball_state["sz"] = release.y
+			return
 		ball_state["p"] = minf(1.0, float(ball_state["p"]) + delta / float(ball_state["dur"]))
 		var pr := float(ball_state["p"])
 		ball_state["x"] = lerpf(ball_state["sx"], ball_state["tx"], pr)
 		ball_state["y"] = lerpf(ball_state["sy"], ball_state["ty"], pr)
-		ball_state["z"] = 2.0 + sin(pr * PI) * (7.2 if ball_state["lob"] else 2.2)
+		var apex := clampf(float(ball_state["dur"])*4.1,2.9,7.2) if ball_state["lob"] else 1.5
+		ball_state["z"] = lerpf(ball_state["sz"],1.85,pr) + 4.0*apex*pr*(1.0-pr)
 		if pr >= 1.0:
 			_resolve_pass_arrival()
 		return
 
-	# Touchdown & Tackle detection (triggers smooth 0.62s tackling fall cinematic!)
+	# Spot the play before any post-contact motion.
 	var bc := _find_ball_carrier()
 	if not bc.is_empty():
 		if float(bc["y"]) >= 100.0:
-			AudioFX.play_sfx("cheer")
-			banner_triggered.emit("CPU TOUCHDOWN!" if is_defense_turn else "TOUCHDOWN!", is_defense_turn)
-			_end_play(100 - ball_yardline, true, false, "TOUCHDOWN!")
+			_start_touchdown("TOUCHDOWN!")
+			return
+		if absf(bc["x"]) >= 26.45:
+			AudioFX.play_sfx("whistle")
+			_end_play(roundi(bc["y"])-ball_yardline,false,false,"Out of bounds")
 			return
 		for d in players_state:
-			if not d["isOffense"]:
+			if not d["isOffense"] and d.get("stunned",0) <= 0:
 				var dist := Vector2(d["x"] - bc["x"], d["y"] - bc["y"]).length()
 				if dist < 1.05:
-					_cam_shake = 0.68
+					# A braced runner can shrug off one grazing contact per truck.
+					if _move_kind == "TRUCK" and _move_time > .09 and _move_time < .38 and absf(d["x"]-bc["x"]) > .48:
+						_move_time = 0
+						d["x"] += signf(d["x"]-bc["x"])*1.15
+						_play_anim(d["id"],"Tackle_Fall")
+						d["stunned"] = .56
+						AudioFX.play_sfx("hit")
+						continue
+					_cam_shake = 0.38
 					AudioFX.play_sfx("hit")
 					AudioFX.play_sfx("whistle")
 					_play_anim(d["id"], "Tackle")
@@ -711,19 +794,31 @@ func _physics_process(delta: float) -> void:
 					banner_triggered.emit(lbl, (not is_defense_turn and gained < 0))
 					_tackle_t = 0.0
 					_tackle_result = {"yards": gained, "td": false, "turnover": false, "reason": ("Sacked (%d yd)" % gained) if is_sack else ("Tackled after %d yd" % gained)}
+					_tackle_result["runner"] = bc
+					_tackle_result["defender"] = d
+					_tackle_result["momentum"] = (Vector2(bc["vx"],bc["vy"])*.58 + Vector2(d["vx"],d["vy"])*.42).limit_length(4.1)
+					var facing := Vector2(bc["x"]-d["x"],bc["y"]-d["y"])
+					if facing.length_squared() > .001:
+						_player_nodes[d["id"]].rotation.y = atan2(-facing.x,facing.y)
 					phase = "tackling"
 					phase_changed.emit(phase)
 					return
 
 func _step_defender(i: int, delta: float, tx: float, ty: float, pocket_lock: float) -> void:
 	var p = players_state[i]
+	if p.get("stunned",0.0) > 0:
+		p["stunned"] -= delta
+		p["vx"] = 0.0
+		p["vy"] = 0.0
+		return
 	var is_dl := str(p["role"]).begins_with("DL")
 	var blocked := is_dl and _elapsed_play < pocket_lock
 	p["vx"] = 0.0
 	p["vy"] = 0.0
 	if blocked:
-		p["vx"] = sin(_elapsed_play * 6.0 + i) * 0.4
 		var blocker := _find_player({"DL1":"OL1", "DL2":"OL2", "DL3":"OL4", "DL4":"OL5"}[p["role"]])
+		var leverage := sin(_elapsed_play * 5.0 + i) * .22
+		p["vx"] = clampf((blocker["x"]+leverage-p["x"])*5.0,-3.2,3.2)
 		p["vy"] = clampf((float(blocker["y"]) + 0.86 - float(p["y"])) * 6.0, -4.0, 2.0)
 		p["x"] += p["vx"] * delta
 		p["y"] += p["vy"] * delta
@@ -770,12 +865,12 @@ func _resolve_pass_arrival() -> void:
 			if roll <= prob:
 				players_state[i]["hasBall"] = true
 				if not is_defense_turn: drill_completions += 1
-				AudioFX.play_sfx("cheer")
-				banner_triggered.emit("CATCH!", false)
 				_play_anim(tid, "Catch")
 				if players_state[i]["y"] >= 100.0:
-					_end_play(100 - ball_yardline, true, false, "TOUCHDOWN PASS!")
+					_start_touchdown("TOUCHDOWN PASS!")
 				else:
+					AudioFX.play_sfx("cheer")
+					banner_triggered.emit("CATCH!",false)
 					phase = "liveRunner"
 					phase_changed.emit(phase)
 			elif near < 1.3 and roll > 0.88:
@@ -788,9 +883,34 @@ func _resolve_pass_arrival() -> void:
 				_end_play(0, false, false, "Incomplete pass")
 			return
 
+func _start_touchdown(reason: String) -> void:
+	_score_reason = reason
+	_score_time = 0.0
+	_move_time = 0.0
+	phase = "touchdown"
+	phase_changed.emit(phase)
+	AudioFX.play_sfx("cheer")
+	banner_triggered.emit("CPU TOUCHDOWN!" if is_defense_turn else "TOUCHDOWN!",is_defense_turn)
+
+func _step_touchdown(delta: float) -> void:
+	_score_time += delta
+	for p in players_state:
+		var speed := Vector2(p["vx"],p["vy"]).move_toward(Vector2.ZERO,delta*(9.5 if p["hasBall"] else 15.0))
+		p["vx"] = speed.x
+		p["vy"] = speed.y
+		p["x"] = clampf(p["x"]+speed.x*delta,-26.3,26.3)
+		p["y"] = minf(108.0,p["y"]+speed.y*delta)
+		if p["hasBall"]:
+			ball_state["x"] = p["x"]
+			ball_state["y"] = p["y"]
+			if _score_time >= .97 and _score_time-delta < .97:
+				_play_anim(p["id"],"Salute")
+	if _score_time >= TOUCHDOWN_TIME:
+		_end_play(100-ball_yardline,true,false,_score_reason)
+
 func _end_play(yards: int, td: bool, turnover: bool, reason: String) -> void:
 	var pname: String = selected_play.get("name", "Play")
-	if not is_defense_turn:
+	if not is_defense_turn and selected_play.get("id") != "kick_return":
 		if selected_play.get("category", "") == "Run": drill_rush_yds += maxi(0, yards)
 		else: drill_pass_yds += maxi(0, yards)
 	play_film.append({"name": pname, "yards": yards, "countered": was_countered, "summary": reason})
@@ -800,6 +920,12 @@ func _end_play(yards: int, td: bool, turnover: bool, reason: String) -> void:
 		else: user_score += 7
 		ball_yardline = 25; down = 1; ytg = 10
 		_finish_or_advance(reason, true, false)
+		return
+	if selected_play.get("id") == "kick_return":
+		ball_yardline = clampi(ball_yardline+yards,1,99)
+		down = 1
+		ytg = mini(10,100-ball_yardline)
+		_finish_or_advance("Return to the %d" % ball_yardline,false,false)
 		return
 	if turnover:
 		_finish_or_advance(reason, false, true)
@@ -869,7 +995,7 @@ func _play_anim(pid: String, anim: String) -> void:
 		var ap: AnimationPlayer = _player_nodes[pid].get_node_or_null("AnimationPlayer")
 		if not ap or not ap.has_animation(anim) or ap.current_animation == anim:
 			return
-		var actions := ["QB_Throw", "Catch", "Tackle", "Tackle_Fall", "Kick"]
+		var actions := ["QB_Throw", "Catch", "Tackle", "Tackle_Fall", "Kick", "Cut", "Truck", "Spin", "Salute"]
 		if ap.is_playing() and ap.current_animation in actions and anim not in actions:
 			return
 		if anim not in actions and not anim.begins_with("Handoff"):
@@ -890,17 +1016,19 @@ func _sync_3d_visuals(delta: float) -> void:
 		# The rig faces local -Z. Keep the quarterback looking downfield on the drop.
 		if phase != "tackling":
 			if p["hasBall"] and _move_kind == "SPIN" and _move_time > 0:
-				node.rotation.y = TAU * (1.0 - _move_time / 0.38)
+				node.rotation.y = _spin_start - _spin_side * TAU * smoothstep(0.0,1.0,1.0-_move_time/_move_duration)
 			elif p["role"] == "QB" and phase in ["liveQB", "ballInAir"]:
 				node.rotation.y = lerp_angle(node.rotation.y, 0.0, 1.0 - exp(-18.0 * delta))
-			elif str(p["role"]).begins_with("DL") and _elapsed_play < 2.2 and p["id"] != _controlled_def_id:
+			elif str(p["role"]).begins_with("DL") and selected_play.get("id") != "kick_return" and _elapsed_play < 2.2 and p["id"] != _controlled_def_id:
 				node.rotation.y = PI
 			elif spd > 0.35 and not str(p["role"]).begins_with("OL"):
 				node.rotation.y = lerp_angle(node.rotation.y, atan2(-p["vx"], p["vy"]), 1.0 - exp(-16.0 * delta))
 
 		var ap: AnimationPlayer = node.get_node_or_null("AnimationPlayer")
 		if ap and phase != "tackling":
-			if phase in ["preSnap", "playbook"]:
+			if phase == "liveRunner" and p["hasBall"] and _move_time > 0.0:
+				_play_anim(p["id"],{"JUKE":"Cut","TRUCK":"Truck","SPIN":"Spin"}[_move_kind])
+			elif phase in ["preSnap", "playbook","kickingWedge"]:
 				if str(p["role"]).begins_with("OL") or str(p["role"]).begins_with("DL"):
 					_play_anim(p["id"], "PreSnap_OL")
 				elif p["role"] == "QB":
@@ -913,13 +1041,13 @@ func _sync_3d_visuals(delta: float) -> void:
 				elif str(p["role"]).begins_with("OL"): _play_anim(p["id"], "OL_Block")
 				else: _play_anim(p["id"], "Run")
 			elif phase == "liveQB" and p["role"] == "QB":
-				_play_anim(p["id"], "QB_Dropback")
-			elif (str(p["role"]).begins_with("OL") or (str(p["role"]).begins_with("DL") and p["id"] != _controlled_def_id)) and _elapsed_play < 2.2:
+				_play_anim(p["id"], "QB_Dropback" if spd > .55 else "QB_Set")
+			elif (str(p["role"]).begins_with("OL") or (str(p["role"]).begins_with("DL") and p["id"] != _controlled_def_id)) and selected_play.get("id") != "kick_return" and _elapsed_play < 2.2:
 				_play_anim(p["id"], "OL_Block")
 			elif spd > 0.45:
 				_play_anim(p["id"], "Run_Carrier" if p["hasBall"] else "Run")
 				if ap.current_animation in ["Run", "Run_Carrier"]:
-					ap.speed_scale = clampf(spd / 5.4, 0.78, 1.50)
+					ap.speed_scale = clampf(spd / 6.25, 0.68, 1.32)
 			else:
 				_play_anim(p["id"], "Idle")
 				ap.speed_scale = 1.0
@@ -936,25 +1064,33 @@ func _sync_3d_visuals(delta: float) -> void:
 			if not _cam.is_position_behind(wpos):
 				rec_map[p["role"]] = {"pos": _cam.unproject_position(wpos), "open": bool(p.get("isOpen", false)), "name": str(p.get("displayName", p["role"]))}
 		if ((not is_defense_turn and p["isOffense"]) or (is_defense_turn and p["id"] == _controlled_def_id)) and p["role"] in ["QB", "WR1", "WR2", "TE", "HB", "FB", "LB1", "LB2", "LB3", "S1", "S2", "CB1"] and _cam:
+			if phase != "liveQB" and not (phase == "preSnap" and _route_group.visible) and not p["hasBall"] and p["id"] != _controlled_def_id: continue
 			var feet_pos := _world_pos(p["x"], p["y"], -0.15)
 			if not _cam.is_position_behind(feet_pos):
 				name_entries.append({"pos": _cam.unproject_position(feet_pos), "name": str(p.get("displayName", p["role"])), "hasBall": bool(p.get("hasBall", false))})
 
-	if (not is_defense_turn) and phase in ["liveQB", "preSnap"]:
+	if not is_defense_turn and (phase == "liveQB" or (phase == "preSnap" and _route_group.visible)):
 		projected_receivers_updated.emit(rec_map)
 	else:
 		projected_receivers_updated.emit({})
 	player_names_projected.emit(name_entries)
 
 	_ball_node.position = _world_pos(ball_state["x"], ball_state["y"], ball_state["z"])
-	if phase in ["liveRunner", "liveQB", "tackling"]:
-		var holder := _find_ball_carrier()
+	var winding_up: bool = phase == "ballInAir" and ball_state.get("release",0.0) > 0
+	if phase in ["liveRunner", "liveQB", "tackling","touchdown"] or winding_up:
+		var holder := _find_player("QB") if winding_up else _find_ball_carrier()
 		if not holder.is_empty() and _player_nodes.has(holder["id"]):
 			var model: Node3D = _player_nodes[holder["id"]]
 			var grip: Node3D = model.get_meta("grip", null)
 			if grip:
 				_ball_node.global_position = grip.global_position
-	if phase == "ballInAir":
+	if phase == "preSnap" and selected_play.get("id") != "play_fg":
+		_ball_node.position = _world_pos(0,ball_yardline-.22,.16)
+	elif phase in ["liveHandoff","liveQB"] and _elapsed_play < .16:
+		var snap := clampf(_elapsed_play/.16,0,1)
+		_ball_node.position = _world_pos(0,ball_yardline-.22,.16).lerp(_ball_node.position,snap)
+		_ball_node.position.y += .24*sin(PI*snap)
+	if phase == "ballInAir" and not winding_up:
 		_ball_node.rotation.z += delta * 18.0
 		_target_ring.visible = true
 		_target_ring.position = _world_pos(ball_state["tx"], ball_state["ty"], 0.07)
@@ -965,8 +1101,12 @@ func _sync_3d_visuals(delta: float) -> void:
 	_fd_bar.position = _world_pos(0.0, float(mini(100, ball_yardline + ytg)), 0.03)
 
 	var kicking := phase in ["kickingWedge","kickFlight"]
-	_los_bar.visible = not kicking
-	_fd_bar.visible = not kicking
+	if phase in ["returnFlight","touchdown"] or selected_play.get("id") == "kick_return":
+		_los_bar.visible = false
+		_fd_bar.visible = false
+	else:
+		_los_bar.visible = not kicking
+		_fd_bar.visible = not kicking
 	if _cam and kicking:
 		var travelled := float(ball_state["y"]) - (ball_yardline - 7.0)
 		_cam.position = _world_pos(.35, ball_yardline-12.2 + travelled*.78, 2.3 + float(ball_state["z"])*.64)
@@ -975,9 +1115,104 @@ func _sync_3d_visuals(delta: float) -> void:
 	if _cam:
 		var sx := (randf() - 0.5) * _cam_shake * 0.9
 		var sy := (randf() - 0.5) * _cam_shake * 0.9
-		var cam_tgt := Vector3(float(ball_state["x"]) * 0.42 + sx, (10.5 if wide_camera else 8.6) + sy, (50.0 - float(ball_state["y"])) + (13.2 if wide_camera else 11.0))
-		_cam.position = _cam.position.lerp(cam_tgt, 1.0 - exp(-9.0 * delta))
-		_cam.rotation_degrees = Vector3(-23.0, 0.0, 0.0)
+		var focus := Vector2(float(ball_state["x"]),float(ball_state["y"]))
+		var elevation := 10.5 if wide_camera else 8.6
+		var behind := 13.2 if wide_camera else 11.0
+		var angle := -23.0
+		if phase == "returnFlight":
+			focus = Vector2(0,6)
+			elevation = 14.5
+			behind = 17.0
+			angle = -21.0
+		elif phase == "preSnap":
+			elevation = 7.7
+			behind = 12.2
+			angle = -21.0
+			if selected_play.get("id") == "play_fg":
+				behind = 11.0
+				elevation = 4.3
+				angle = -11.0
+			elif _route_group.visible:
+				elevation = 14.6
+				behind = 19.2
+				angle = -26.0
+		elif phase == "liveQB":
+			# Open the pocket view over the first three steps, then follow lateral drift.
+			var drop := smoothstep(0.0,.84,_elapsed_play)
+			focus.x *= .62
+			elevation = lerpf(7.7,12.4 if wide_camera else 10.8,drop)
+			behind = lerpf(12.2,14.5 if wide_camera else 12.6,drop)
+			angle = lerpf(-21.0,-23.5,drop)
+		elif phase == "ballInAir":
+			var progress := float(ball_state["p"])
+			var arc := sin(PI*progress)
+			var lob: bool = ball_state["lob"]
+			var travel := Vector2(ball_state["tx"]-ball_state["sx"],ball_state["ty"]-ball_state["sy"])
+			focus += travel * minf(.12,1.0-progress) * smoothstep(0.0,.24,progress)
+			elevation = lerpf(10.8,8.6,progress) + arc*(4.0 if lob else 1.45)
+			behind = lerpf(12.6,10.6,progress) + arc*2.2
+			angle = lerpf(-23.5,-30.0,progress) + arc*(8.0 if lob else 3.0)
+		elif phase == "touchdown":
+			var settle := smoothstep(.1,2.45,_score_time)
+			elevation = lerpf(8.1,4.65,settle)
+			behind = lerpf(9.4,6.3,settle)
+			angle = lerpf(-29.0,-30.5,settle)
+			focus.x += (1.0 if focus.x > 0 else -1.0)*settle*1.15
+		elif phase in ["liveRunner","tackling","liveHandoff"]:
+			var runner := _find_ball_carrier()
+			# Leave more field visible inside the sideline during a sweep.
+			focus.x = focus.x*.86 + clampf(float(runner.get("vx",0))*.095,-.68,.68)
+			elevation = 9.45 if wide_camera else 8.1
+			behind = 10.6 if wide_camera else 9.4
+			if phase == "tackling":
+				var close := smoothstep(.02,.52,_tackle_t)
+				focus.x = lerpf(focus.x,float(ball_state["x"]),close)
+				elevation -= 1.65*close
+				behind -= 1.55*close
+			angle = -29.0
+		else:
+			focus.x *= .55
+		var cam_tgt := _world_pos(focus.x+sx,focus.y-behind,elevation+sy)
+		var damping := 12.0 if phase == "ballInAir" else (5.4 if phase in ["liveRunner","touchdown"] else 8.0)
+		var ease := 1.0-exp(-damping*delta)
+		_cam.position = _cam.position.lerp(cam_tgt,ease)
+		_cam.rotation_degrees.x = lerpf(_cam.rotation_degrees.x,angle,ease)
+		_cam.rotation.y = lerp_angle(_cam.rotation.y,0,ease)
+
+func _begin_return() -> void:
+	ball_yardline = 6
+	selected_play = {"id":"kick_return","name":"Kickoff Return","category":"Special Teams"}
+	_setup_formation(selected_play)
+	for i in players_state.size():
+		var p: Dictionary = players_state[i]
+		p["hasBall"] = false
+		if p["role"] == "HB":
+			p["x"] = 0.0
+			p["y"] = 6.0
+		elif p["isOffense"]:
+			p["x"] = (i%5-2)*7.5
+			p["y"] = 14.0+floorf(i/5.0)*10.0
+		else:
+			p["x"] = (i-16)*4.5
+			p["y"] = 65.0
+	phase = "returnFlight"
+	phase_changed.emit(phase)
+	AudioFX.play_sfx("kick")
+
+func _step_return(delta: float) -> void:
+	_return_time += delta
+	var t := minf(_return_time/2.9,1.0)
+	ball_state["y"] = lerpf(65,6,t)
+	ball_state["z"] = 1.6+sin(PI*t)*15
+	for p in players_state:
+		if not p["isOffense"]:
+			p["vy"] = -7.6
+			p["y"] += delta*p["vy"]
+	if t > .94: _play_anim("o_hb","Catch")
+	if t >= 1.0:
+		_find_player("HB")["hasBall"] = true
+		phase = "liveRunner"
+		phase_changed.emit(phase)
 
 func _setup_formation(play: Dictionary) -> void:
 	for k in _player_nodes.keys():
@@ -1029,12 +1264,15 @@ func _setup_formation(play: Dictionary) -> void:
 			"DL1": "DE1", "DL2": "DT1", "DL3": "DT2", "DL4": "DE2",
 			"LB1": "OLB1", "LB2": "MLB1", "LB3": "OLB2", "CB1": "CB1", "CB2": "CB2", "S1": "FS", "S2": "SS"
 		}
+		if play.get("id") == "kick_return": slot_map["HB"] = "KR"
+		if play.get("id") == "play_fg": slot_map["QB"] = "K"
 		if (off_side != is_defense_turn) and slot_map.has(sp[1]):
 			var inst = GameStore.get_instance(GameStore.lineup_slots.get(slot_map[sp[1]], ""))
 			if not inst.is_empty():
 				var tpl: Dictionary = GameStore.player_by_id.get(inst["templateId"], {})
 				p_dict["displayName"] = tpl.get("lastName", sp[1])
 				p_dict["num"] = int(tpl.get("jerseyNumber", sp[6]))
+				p_dict["agility"] = int(tpl.get("stats",{}).get("AGI",offense_ovr))
 				p_dict["spd"] = int(tpl.get("stats", {}).get("SPD", offense_ovr))
 		players_state.append(p_dict)
 
@@ -1042,6 +1280,8 @@ func _setup_formation(play: Dictionary) -> void:
 			var pnode: Node3D = _player_scene.instantiate()
 			pnode.position = _world_pos(sp[3], sp[4], 0.0)
 			pnode.rotation.y = 0.0 if off_side else PI
+			if sp[1] in ["HB","FB"]: pnode.scale = Vector3(1.025,.955,1.03)
+			if sp[1] in ["WR1","WR2","CB1","CB2"]: pnode.scale = Vector3(.94,1.025,.95)
 			if str(sp[1]).begins_with("OL") or str(sp[1]).begins_with("DL"):
 				pnode.scale = Vector3(1.16, 1.04, 1.13)
 			var tm := user_team if (off_side != is_defense_turn) else cpu_team
@@ -1133,7 +1373,7 @@ func _tint_player_node(root: Node, team: Dictionary, jersey_num: int, away_white
 			l3d.text = str(jersey_num)
 			l3d.font = ThemeFactory.font_display
 			l3d.font_size = 53
-			l3d.pixel_size = 0.0057
+			l3d.pixel_size = 0.0063
 			l3d.double_sided = false
 			l3d.modulate = num_col
 			l3d.outline_modulate = Color(0, 0, 0, 0.9)
@@ -1147,6 +1387,7 @@ func _rebuild_route_ribbons(play: Dictionary) -> void:
 		c.queue_free()
 	var flip := -1.0 if play_flipped else 1.0
 	var routes: Dictionary = play.get("routes", {})
+	_route_group.visible = false
 	for role in routes.keys():
 		var ps := _find_player(role)
 		if ps.is_empty(): continue
@@ -1170,6 +1411,16 @@ func _rebuild_route_ribbons(play: Dictionary) -> void:
 			seg.position = (prev + nxt) * 0.5
 			seg.rotation.y = atan2(d.x, d.z)
 			_route_group.add_child(seg)
+			if wp == routes[role].back() and d.length_squared() > .01:
+				for side in [-1,1]:
+					var arrow := MeshInstance3D.new()
+					var tip := BoxMesh.new()
+					tip.size = Vector3(.34,.035,1.45)
+					tip.material = mat
+					arrow.mesh = tip
+					arrow.position = nxt-d.normalized().rotated(Vector3.UP,side*.58)*.66
+					arrow.rotation.y = seg.rotation.y+side*.58
+					_route_group.add_child(arrow)
 			prev = nxt
 
 func _find_player(role: String) -> Dictionary:

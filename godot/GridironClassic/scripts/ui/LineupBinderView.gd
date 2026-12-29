@@ -118,8 +118,8 @@ func _refresh_lineup() -> void:
 		_add_slot_row([["WR1", 46], ["OT1", 0], ["OG1", 0], ["C", 0], ["OG2", 0], ["OT2", 0], ["WR2", 46]], Vector2(122, 160))
 		_add_slot_row([["WR_TE_FLEX", 38], ["HB", 82], ["QB", -10], ["FB_FLEX", 82], ["TE", 38]], Vector2(122, 160))
 	elif _unit == "defense":
-		_add_slot_row([["CB1", 6], ["FS", 0], ["MLB1", -4], ["MLB_FLEX", -4], ["SS", 0], ["CB2", 6], ["NICKEL", 10], ["DIME", 10]], Vector2(112, 148))
-		_add_slot_row([["DE1", 0], ["DT1", 0], ["OLB1", 4], ["OLB2", 4], ["DT2", 0], ["DE2", 0]], Vector2(112, 148))
+		_add_slot_row([["CB1",0],["FS",0],["OLB1",34],["MLB1",34],["MLB_FLEX",34],["OLB2",34],["SS",0],["CB2",0]],Vector2(118,156))
+		_add_slot_row([["NICKEL",22],["DE1",22],["DT1",22],["DT2",22],["DE2",22],["DIME",22]],Vector2(118,156))
 	else:
 		_add_slot_row([["K", 0], ["P", 0], ["KR", 0], ["PR", 0]], Vector2(132, 174))
 
@@ -140,6 +140,10 @@ func _add_slot_row(specs: Array, c_size: Vector2) -> void:
 		var slot_k: String = sp_item[0]
 		var y_off: int = int(sp_item[1])
 		var v := VBoxContainer.new()
+		if specs.size() == 6 and slot_k in ["DE1","DIME"]:
+			var space := Control.new()
+			space.custom_minimum_size.x = 102
+			row.add_child(space)
 		if spread and not row.get_children().is_empty():
 			var gap := Control.new()
 			gap.custom_minimum_size.x = 65 if slot_k in ["HB","TE"] else 0
@@ -150,7 +154,7 @@ func _add_slot_row(specs: Array, c_size: Vector2) -> void:
 		if not inst.is_empty():
 			var tpl: Dictionary = GameStore.player_by_id.get(inst["templateId"], {})
 			var eff: int = int(GameStore.computed_ovr.get("eff", {}).get(slot_k, tpl.get("baseOvr", 60)))
-			var is_flex := slot_k in ["WR_TE_FLEX", "FB_FLEX", "MLB_FLEX"]
+			var is_flex := slot_k in ["WR_TE_FLEX", "FB_FLEX", "NICKEL", "DIME", "DT2"]
 			var card := ThemeFactory.make_player_card(tpl, eff, false, c_size)
 			var wrap := Control.new()
 			wrap.custom_minimum_size = Vector2(c_size.x, c_size.y + (88 if spread else 46))
@@ -159,7 +163,7 @@ func _add_slot_row(specs: Array, c_size: Vector2) -> void:
 				ftab.add_theme_stylebox_override("panel", ThemeFactory.make_flat(Color(0.08, 0.09, 0.11, 0.96), ThemeFactory.C_BORDER_INPUT, 1, 2))
 				ftab.position = Vector2(0, y_off - 24)
 				ftab.size = Vector2(c_size.x, 24)
-				var fl := ThemeFactory.make_label("FLEX", 14, Color.WHITE, false, true)
+				var fl := ThemeFactory.make_label({"DT2":"4 - 3","DIME":"DIME","NICKEL":"NICKEL"}.get(slot_k,"FLEX"), 14, Color.WHITE, false, true)
 				fl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 				ftab.add_child(fl)
 				wrap.add_child(ftab)
@@ -172,59 +176,82 @@ func _add_slot_row(specs: Array, c_size: Vector2) -> void:
 		row.add_child(v)
 	_pitch_root.add_child(row)
 
-func _open_swap_modal(slot_k: String) -> void:
+func _open_swap_modal(slot_k: String, chosen: Dictionary = {}) -> void:
 	for c in _swap_modal.get_children(): c.queue_free()
-	var v := VBoxContainer.new(); v.add_theme_constant_override("separation", 10)
-	var h := HBoxContainer.new()
-	h.add_child(ThemeFactory.make_label("SWAP %s" % slot_k, 20, Color.WHITE, true))
-	var sp := Control.new(); sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL; h.add_child(sp)
+	_swap_modal.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_swap_modal.add_theme_stylebox_override("panel", ThemeFactory.make_flat(Color("#0d0a10"),ThemeFactory.C_BORDER,1,0))
+	ThemeFactory.add_stadium(_swap_modal)
 	var cur := GameStore.get_instance(GameStore.lineup_slots.get(slot_k, ""))
-	var cur_ovr := 0
-	if not cur.is_empty():
-		var ct: Dictionary = GameStore.player_by_id.get(cur["templateId"], {})
-		cur_ovr = int(ct.get("baseOvr", 0))
-		var info_b := ThemeFactory.make_button("INSPECT STARTER", "primary", 12)
-		info_b.pressed.connect(func(): _swap_modal.visible = false; _open_inspector(cur))
-		h.add_child(info_b)
-	var xb := ThemeFactory.make_button("CLOSE", "danger", 12)
-	xb.pressed.connect(func(): _swap_modal.visible = false)
-	h.add_child(xb)
+	if cur.is_empty(): return
+	var starter: Dictionary = GameStore.player_by_id[cur["templateId"]]
+	var bench := GameStore.player_instances.filter(func(inst):
+		return inst["status"] == "bench" and GameStore.slot_accepts(slot_k, GameStore.player_by_id[inst["templateId"]]["position"]))
+	bench.sort_custom(func(a,b): return GameStore.player_by_id[a["templateId"]]["baseOvr"] > GameStore.player_by_id[b["templateId"]]["baseOvr"])
+	var select := func(inst): _open_swap_modal(slot_k,inst)
+	var v := VBoxContainer.new()
+	var h := HBoxContainer.new()
+	h.custom_minimum_size.y = 58
+	h.add_child(ThemeFactory.make_label("SWAP PLAYER    ·    "+slot_k,26,Color.WHITE,true))
+	var info := ThemeFactory.make_label("Select a player from the bench to compare attributes.",17,ThemeFactory.C_MUTED)
+	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	h.add_child(info)
+	var inspect := ThemeFactory.make_button("VIEW ITEMS","metallic",16,ThemeFactory.C_ACCENT_TEXT)
+	inspect.pressed.connect(func(): route_requested.emit("MY ITEMS"))
+	h.add_child(inspect)
+	var close := ThemeFactory.make_button("BACK","metallic",16)
+	close.pressed.connect(func(): _swap_modal.hide())
+	h.add_child(close)
 	v.add_child(h)
-
-	var sc := ScrollContainer.new(); sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var row := HBoxContainer.new(); row.add_theme_constant_override("separation", 12)
-	sc.add_child(row)
-	v.add_child(sc)
-
-	var bench := GameStore.player_instances.filter(func(i):
-		if i["status"] != "bench": return false
-		var tpl = GameStore.player_by_id.get(i["templateId"], {})
-		return GameStore.slot_accepts(slot_k, tpl.get("position", ""))
-	)
-	bench.sort_custom(func(a, b): return int(GameStore.player_by_id[a["templateId"]]["baseOvr"]) > int(GameStore.player_by_id[b["templateId"]]["baseOvr"]))
-
-	if bench.is_empty():
-		row.add_child(ThemeFactory.make_label("No eligible bench players. Open Packs in Store or buy in Auctions!", 14, ThemeFactory.C_MUTED))
-	else:
-		for cand in bench:
-			var tpl: Dictionary = GameStore.player_by_id[cand["templateId"]]
-			var delta := int(tpl["baseOvr"]) - cur_ovr
-			var cv := VBoxContainer.new(); cv.add_theme_constant_override("separation", 4)
-			cv.add_child(ThemeFactory.make_player_card(tpl, -1, delta > 0, Vector2(102, 140)))
-			var dl := ThemeFactory.make_label(("+" if delta >= 0 else "") + "%d OVR" % delta, 12, ThemeFactory.C_SUCCESS_TEXT if delta > 0 else ThemeFactory.C_DANGER_TEXT)
-			dl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			cv.add_child(dl)
-			var eq := ThemeFactory.make_button("EQUIP", "success" if delta > 0 else "primary", 12)
-			eq.pressed.connect(func():
-				GameStore.swap_lineup_slot(slot_k, cand["id"])
-				_swap_modal.visible = false
-				_refresh_lineup()
-			)
-			cv.add_child(eq)
-			row.add_child(cv)
-
+	var stage := HBoxContainer.new()
+	stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	stage.alignment = BoxContainer.ALIGNMENT_CENTER
+	stage.add_theme_constant_override("separation", 15)
+	var slot := ThemeFactory.bench_slot(bench,select,chosen)
+	slot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	stage.add_child(slot)
+	stage.add_child(ThemeFactory.make_label("⇄",32,Color.WHITE))
+	var card := ThemeFactory.make_player_card(starter,-1,false,Vector2(206,272))
+	card.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var detail := Button.new()
+	detail.flat = true
+	detail.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	detail.pressed.connect(func(): _open_inspector(cur))
+	card.add_child(detail)
+	stage.add_child(card)
+	var attributes := VBoxContainer.new()
+	attributes.alignment = BoxContainer.ALIGNMENT_CENTER
+	attributes.custom_minimum_size.x = 455
+	var head := ThemeFactory.make_label("PLAYER ATTRIBUTES",23,Color.WHITE,true)
+	head.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	attributes.add_child(head)
+	var stats: Dictionary = starter["stats"]
+	var next: Dictionary = GameStore.player_by_id[chosen["templateId"]]["stats"] if not chosen.is_empty() else {}
+	var names := {"SPD":"Speed","STR":"Strength","AGI":"Agility","ACC":"Acceleration","AWR":"Awareness","CAT":"Catching","CIT":"Catch in traffic","RTE":"Routes","THP":"Throw power","THA":"Accuracy","TAK":"Tackle","HTP":"Hit power","ELU":"Elusiveness","TRK":"Trucking","ZCV":"Zone coverage","MCV":"Man coverage"}
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("v_separation",1)
+	for key in names:
+		if not stats.has(key): continue
+		var val := int(stats[key])
+		var change := int(next.get(key,val)) - val
+		var stripe := PanelContainer.new()
+		stripe.custom_minimum_size.x = 220
+		stripe.add_theme_stylebox_override("panel", ThemeFactory.make_flat(Color("#272329") if grid.get_child_count()%4<2 else Color("#121015"),Color.TRANSPARENT,0,0))
+		var text := "%d   %s" % [val,names[key]]
+		if change: text += "   %+d" % change
+		stripe.add_child(ThemeFactory.make_label(text,14,Color.WHITE if not change else (ThemeFactory.C_SUCCESS_TEXT if change>0 else ThemeFactory.C_DANGER_TEXT)))
+		grid.add_child(stripe)
+	attributes.add_child(grid)
+	var equip := ThemeFactory.make_button("SWAP PLAYER","success",17)
+	equip.disabled = chosen.is_empty()
+	equip.pressed.connect(func(): GameStore.swap_lineup_slot(slot_k,chosen["id"]))
+	attributes.add_child(equip)
+	stage.add_child(attributes)
+	v.add_child(stage)
+	v.add_child(ThemeFactory.bench_row(bench,select))
 	_swap_modal.add_child(v)
-	_swap_modal.visible = true
+	_swap_modal.show()
 
 func _open_inspector(inst: Dictionary) -> void:
 	for c in _inspect_modal.get_children(): c.queue_free()

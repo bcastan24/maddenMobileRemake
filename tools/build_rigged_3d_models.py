@@ -1,12 +1,12 @@
 """
 Generates high-detail rigged binary glTF 2.0 (.glb) 3D models for Godot 4:
-1. player_rigged.glb: Athletic 6-material contoured NFL player rig (11 bones, 15 football animations):
+1. player_rigged.glb: Athletic 6-material contoured NFL player rig (11 bones, 16 football animations):
    - Surface 0: JerseyPrimary (V-taper chest, broad curved shoulder pads, collar cuff, jersey sleeves, team socks)
    - Surface 1: GearHelmetPants (Glossy sculpted helmet dome, waist/hip girdle, muscular padded thigh pants, cleats)
    - Surface 2: SkinTone (Athletic neck, lower face/jaw under helmet, bare biceps/forearms)
    - Surface 3: FacemaskAndGloves (3-bar metallic wire facemask cage, helmet crown stripe, taped wrists & receiver gloves)
-   15 Animations: Idle, PreSnap, PreSnap_OL, PreSnap_QB, QB_Dropback, Handoff_Give, Handoff_Take,
-                  Run, Run_Carrier, QB_Throw, Catch, OL_Block, Tackle, Tackle_Fall, Kick
+   Animations: Idle, PreSnap, PreSnap_OL, PreSnap_QB, QB_Dropback, Handoff_Give, Handoff_Take,
+                  Run, Run_Carrier, QB_Throw, Catch, OL_Block, Tackle, Tackle_Fall, Kick, Cut, Truck, Spin, QB_Set, Salute
 2. stadium_bowl.glb: 3-tier stadium stands, concrete perimeter wall, yellow Y-goalposts, floodlights, Jumbotron.
 """
 import json
@@ -150,13 +150,53 @@ def build_rigged_player_glb():
     # Jersey, helmet, skin, tape, pants and dark equipment.
     bufs = [empty() for _ in range(6)]
 
-    # Surface 0: Athletic Jersey Chest, Wide Sculpted Shoulder Pads, Sleeves, High Socks
+    def contour(material, bone, profile, count=16, blend=False):
+        """Loft horizontal elliptical sections in bone space from top to bottom."""
+        pos, normals, uv, idx, joints_out, weights = bufs[material]
+        x, y, z = world_pos[bone]
+        for i, (height, width, depth, offset) in enumerate(profile):
+            start = len(pos)
+            above = profile[max(0, i-1)]
+            below = profile[min(len(profile)-1, i+1)]
+            rise = above[0]-below[0]
+            for k in range(count):
+                angle = k*math.tau/count
+                a, b = math.cos(angle), math.sin(angle)
+                pos.append((x+width*a, y+height, z+offset+depth*b))
+                nx, nz = a/width, b/depth
+                ny = (nx*a*(below[1]-above[1])+nz*(b*(below[2]-above[2])+below[3]-above[3]))/rise
+                length = math.sqrt(nx*nx+ny*ny+nz*nz)
+                normals.append((nx/length, ny/length, nz/length))
+                uv.append((k/count, i/(len(profile)-1)))
+                weight = min(1., max(0., (height+.15)/.23)) if blend else 1.
+                joints_out.append((bone, 0, 0, 0))
+                weights.append((weight, 1.-weight, 0., 0.))
+                if i:
+                    l, r = start+k, start+(k+1)%count
+                    idx.extend((l-count, r-count, l, r-count, r, l))
+
+    # The hem follows the hips while the pads follow the spine.
     p0, n0, uv0, i0, j0, w0 = bufs[0]
-    bx, by, bz = world_pos[1]
-    add_tapered_limb(p0, n0, uv0, i0, j0, w0, bx, by + 0.08, bz, 0.275, 0.178, 0.192, 0.145, 0.49, 1, segs=14)
-    add_uv_sphere(p0, n0, uv0, i0, j0, w0, bx, by + 0.25, bz, 0.342, 0.127, 0.186, 1, segs=16, rings=7)
-    add_tapered_limb(p0, n0, uv0, i0, j0, w0, world_pos[3][0], world_pos[3][1] - 0.08, 0.0, 0.104, 0.114, 0.09, 0.092, 0.20, 3, segs=10)
-    add_tapered_limb(p0, n0, uv0, i0, j0, w0, world_pos[5][0], world_pos[5][1] - 0.08, 0.0, 0.104, 0.114, 0.09, 0.092, 0.20, 5, segs=10)
+    contour(0, 1, [(.381,.09,.085,0),(.355,.219,.139,0),
+        (.316,.341,.175,0),(.257,.35,.19,0),(.175,.284,.187,-.002),
+        (.085,.229,.164,-.003),(.018,.197,.141,0),(-.06,.185,.136,0),
+        (-.118,.203,.145,0),(-.17,.199,.139,0)], 24, True)
+    for arm in (3,5):
+        contour(0, arm, [(.098,.025,.04,0),(.084,.081,.106,0),
+            (.038,.116,.148,0),(-.056,.11,.129,0),(-.129,.091,.098,0),
+            (-.152,.086,.092,0)])
+        contour(3, arm, [(-.102,.1,.111,0),(-.117,.097,.106,0)])
+        contour(2, arm, [(-.115,.077,.082,0),(-.187,.089,.091,-.005),
+            (-.25,.072,.071,0),(-.28,.066,.064,0)])
+        contour(2, arm+1, [(.02,.066,.065,0),(-.051,.073,.076,0),
+            (-.122,.064,.064,0),(-.205,.05,.054,0)])
+    # Curved knee pads, piped pants seams and a raised collar.
+    for side,leg in [(-1,7),(1,9)]:
+        x,y,_ = world_pos[leg]
+        add_uv_sphere(*bufs[4],x,y-.355,-.068,.074,.091,.045,leg,10,6)
+        for k in range(9):
+            add_box(*bufs[0],x+side*(.122-.032*(k/8)**2),y-.052-.038*k,0,.009,.041,.033,leg)
+    contour(3,1,[(.385,.111,.106,0),(.367,.145,.118,0),(.346,.153,.127,0)])
     # High football socks on upper shins
     add_tapered_limb(p0, n0, uv0, i0, j0, w0, world_pos[8][0], world_pos[8][1] - 0.15, 0.0, 0.078, 0.078, 0.062, 0.062, 0.26, 8, segs=10)
     add_tapered_limb(p0, n0, uv0, i0, j0, w0, world_pos[10][0], world_pos[10][1] - 0.15, 0.0, 0.078, 0.078, 0.062, 0.062, 0.26, 10, segs=10)
@@ -164,48 +204,49 @@ def build_rigged_player_glb():
     # Surface 1: Glossy NFL Helmet Shell, Hips/Girdle, Muscular Thigh Pants
     p1, n1, uv1, i1, j1, w1 = bufs[1]
     rx, ry, rz = world_pos[0]
-    add_tapered_limb(*bufs[4], rx, ry - 0.02, rz, 0.212, 0.151, 0.223, 0.148, 0.232, 0, segs=14)
+    contour(4, 0, [(.109,.206,.145,0),(.014,.224,.157,.006),
+        (-.065,.223,.155,.012),(-.126,.185,.119,0)])
     hx, hy, hz = world_pos[2]
-    add_uv_sphere(p1, n1, uv1, i1, j1, w1, hx, hy + 0.15, hz, 0.175, 0.185, 0.185, 2, segs=18, rings=10)
-    add_tapered_limb(*bufs[4], world_pos[7][0], world_pos[7][1] - 0.21, 0.0, 0.122, 0.135, 0.091, 0.092, 0.42, 7, segs=12)
-    add_tapered_limb(*bufs[4], world_pos[9][0], world_pos[9][1] - 0.21, 0.0, 0.122, 0.135, 0.091, 0.092, 0.42, 9, segs=12)
-
+    contour(1, 2, [(.332,.004,.004,0),(.326,.064,.078,0),(.304,.107,.131,0),
+        (.26,.148,.171,0),(.202,.166,.188,0),(.166,.169,.185,.006),
+        (.14,.166,.135,.045),(.061,.152,.134,.047),(.014,.119,.096,.047)],24)
+    for thigh in (7,9):
+        contour(4, thigh, [(.045,.105,.117,0),(-.044,.123,.144,0),
+            (-.146,.121,.142,-.007),(-.268,.112,.12,-.009),
+            (-.35,.092,.097,0),(-.411,.089,.093,0),(-.452,.081,.084,0)])
     # Surface 2: Athletic Skin (Neck, Lower Face, Upper Arms Below Sleeves, Bare Forearms)
     p2, n2, uv2, i2, j2, w2 = bufs[2]
     add_tapered_limb(p2, n2, uv2, i2, j2, w2, hx, hy - 0.01, hz, 0.082, 0.082, 0.095, 0.095, 0.14, 2, segs=10)
     add_uv_sphere(*bufs[2], hx, hy+.088, -.106, .111, .096, .084, 2)
     add_uv_sphere(*bufs[5], hx, hy+.146, -.128, .128, .046, .076, 2)
     add_uv_sphere(*bufs[3], hx, hy+.018, -.143, .074, .028, .049, 2)
-    add_tapered_limb(p2, n2, uv2, i2, j2, w2, world_pos[4][0], world_pos[4][1] - 0.10, 0.0, 0.068, 0.068, 0.055, 0.055, 0.22, 4, segs=10)
-    add_tapered_limb(p2, n2, uv2, i2, j2, w2, world_pos[6][0], world_pos[6][1] - 0.10, 0.0, 0.068, 0.068, 0.055, 0.055, 0.22, 6, segs=10)
-    # Lower bare ankles/legs just below socks
-    add_tapered_limb(p2, n2, uv2, i2, j2, w2, world_pos[8][0], world_pos[8][1] - 0.33, 0.0, 0.058, 0.058, 0.052, 0.052, 0.12, 8, segs=10)
-    add_tapered_limb(p2, n2, uv2, i2, j2, w2, world_pos[10][0], world_pos[10][1] - 0.33, 0.0, 0.058, 0.058, 0.052, 0.052, 0.12, 10, segs=10)
 
     # Surface 3: Facemask Steel Cage, Helmet Crown Stripe, Wrist Tape/Gloves, Cleats
     p3, n3, uv3, i3, j3, w3 = bufs[3]
     # Fill the joints through the full range of flexion.
     for side, arm, thigh in [(-1, 3, 7), (1, 5, 9)]:
         x, y, _ = world_pos[arm]
-        add_uv_sphere(*bufs[0], x, y, 0, .107, .105, .135, arm)
-        add_tapered_limb(*bufs[2], x, y-.207, 0, .084, .083, .066, .066, .155, arm)
         add_uv_sphere(*bufs[2], x, y-.27, 0, .069, .072, .069, arm)
         add_tapered_limb(*bufs[1], x, y-.14, 0, .091, .091, .09, .09, .025, arm)
         x, y, _ = world_pos[thigh]
         add_uv_sphere(*bufs[4], x, y, 0, .116, .11, .116, thigh)
         add_uv_sphere(*bufs[4], x, y-.44, 0, .087, .095, .089, thigh)
-        add_box(*bufs[3], side*.102, hy+.12, -.137, .018, .022, .14, 2)
         add_uv_sphere(*bufs[3], side*.157, hy+.115, -.022, .023, .042, .042, 2)
-    add_uv_sphere(*bufs[0], 0, 1.085, 0, .211, .092, .15, 0)
     add_tapered_limb(*bufs[3], 0, 1.056, 0, .222, .153, .222, .153, .035, 0)
     # 3-bar wire facemask cage + helmet stripe
-    add_box(p3, n3, uv3, i3, j3, w3, hx, hy + 0.14, hz - 0.19, 0.19, 0.018, 0.025, 2)
-    add_box(p3, n3, uv3, i3, j3, w3, hx, hy + 0.095, hz - 0.20, 0.20, 0.018, 0.025, 2)
-    add_box(p3, n3, uv3, i3, j3, w3, hx, hy + 0.05, hz - 0.18, 0.18, 0.018, 0.025, 2)
-    add_box(p3, n3, uv3, i3, j3, w3, hx - 0.055, hy + 0.095, hz - 0.195, 0.018, 0.10, 0.025, 2)
-    add_box(p3, n3, uv3, i3, j3, w3, hx + 0.055, hy + 0.095, hz - 0.195, 0.018, 0.10, 0.025, 2)
+    # Wrap the mask around both cheeks, leaving an open visor above.
+    for level, front in [(.098,-.21),(.049,-.201),(.017,-.179)]:
+        for k in range(-6,7):
+            x = k*.02
+            add_box(*bufs[3], x, hy+level, front+.044*(k/6)**2, .022,.011,.017,2)
+    for side in (-1,1):
+        add_box(*bufs[3],side*.068,hy+.057,-.184,.013,.085,.028,2)
+        add_box(*bufs[3],side*.125,hy+.102,-.105,.014,.017,.14,2)
+        add_box(*bufs[3],side*.125,hy+.062,-.148,.014,.088,.018,2)
+        add_uv_sphere(*bufs[5], side*.173,hy+.116,-.026,.009,.022,.022,2,8,5)
+    for i in range(-3,4):
+        add_box(*bufs[3],i*.037,hy+.178,-.184+.036*(i/3)**2,.039,.012,.025,2)
     add_uv_sphere(*bufs[4], 0, .938, 0, .232, .156, .159, 0)
-    add_uv_sphere(*bufs[0], 0, 1.105, 0, .20, .127, .146, 1)
     add_uv_sphere(*bufs[2], 0, 1.622, 0, .103, .107, .097, 1)
     # Contoured crown stripe follows the helmet instead of floating above it.
     for i in range(-5, 8):
@@ -221,9 +262,11 @@ def build_rigged_player_glb():
         add_uv_sphere(*bufs[0], x, y-.145, .019, .074, .131, .073, leg)
         add_tapered_limb(*bufs[3], x, y-.324, 0, .064, .064, .056, .056, .136, leg)
         add_tapered_limb(*bufs[3], x, y-.102, 0, .079, .079, .078, .078, .024, leg)
-        add_uv_sphere(*bufs[5], x, y-.421, -.052, .077, .068, .146, leg)
+        contour(5,leg,[(-.365,.063,.07,0),(-.402,.074,.095,-.023),
+            (-.428,.078,.149,-.061),(-.46,.076,.148,-.06)])
+        for k in range(3):
+            add_box(*bufs[3],x,y-.39-.009*k,-.086-.018*k,.074,.009,.011,leg)
         add_uv_sphere(*bufs[3], x, y-.46, -.052, .076, .023, .143, leg)
-        add_box(*bufs[0], x+side*.102, y+.246, 0, .017, .336, .037, leg-1)
     add_uv_sphere(*bufs[5], 0, 1.558, -.012, .116, .036, .129, 1)
     add_box(*bufs[3], 0, 1.056, -.153, .076, .043, .01, 0)
 
@@ -355,6 +398,19 @@ def build_rigged_player_glb():
     def add_anim(name, times, rot_tracks):
         if name.startswith("PreSnap") or name == "OL_Block":
             rot_tracks[2] = [quat_from_euler_x(.55 if name == "PreSnap_OL" else .26)] * len(times)
+        if name == "PreSnap_OL":
+            # Stagger the knees and drop one arm toward the turf.
+            rot_tracks[1] = [quat_from_euler_x(-1.08),quat_from_euler_x(-1.10)]
+            rot_tracks[3] = [quat_from_euler_xyz(1.02,0,-.13)]*2
+            rot_tracks[5] = [quat_from_euler_xyz(.54,0,.22)]*2
+            rot_tracks[6] = [quat_from_euler_x(1.33)]*2
+            rot_tracks[9] = [quat_from_euler_xyz(.45,0,.19)]*2
+            rot_tracks[10] = [quat_from_euler_x(-1.28)]*2
+        if name == "PreSnap":
+            rot_tracks[3] = [quat_from_euler_x(-.09)]*2
+            rot_tracks[4] = [quat_from_euler_x(1.03)]*2
+            rot_tracks[6] = [quat_from_euler_x(.95)]*2
+            rot_tracks[9] = [quat_from_euler_x(-.08)]*2
         if name == "Idle":
             for arm, side in [(3,-1),(5,1)]:
                 rot_tracks[arm] = [quat_from_euler_xyz(-.21,0,side*.135)]*3
@@ -383,6 +439,12 @@ def build_rigged_player_glb():
         heights = {
             "Run": [.89,.925,.91,.96,.89,.925,.91,.96,.89],
             "Run_Carrier": [.89,.925,.91,.96,.89,.925,.91,.96,.89],
+            "QB_Dropback": [.92,.95,.92,.95,.92],
+            "QB_Set": [.91,.922,.91],
+            "Truck": [.9,.78,.785,.86,.9],
+            "Spin": [.9,.835,.82,.855,.9],
+            "Salute": [.91,.94,.95,.94,.91],
+            "Cut": [.89,.78,.84,.91],
             "Tackle": [.96, .59, .43],
             "Tackle_Fall": [.96, .68, .35],
         }.get(name)
@@ -426,14 +488,42 @@ def build_rigged_player_glb():
         9: [quat_from_euler_x(0.32), quat_from_euler_x(0.35)],
     })
     # 5. QB_Dropback (Backpedal scanning receivers with ball cradled)
-    add_anim("QB_Dropback", [0.0, 0.25, 0.50], {
-        1: [quat_from_euler_xyz(-0.10, -0.15, 0), quat_from_euler_xyz(-0.14, 0.15, 0), quat_from_euler_xyz(-0.10, -0.15, 0)],
-        3: [quat_from_euler_x(0.85), quat_from_euler_x(0.92), quat_from_euler_x(0.85)],
-        4: [quat_from_euler_x(0.70), quat_from_euler_x(0.75), quat_from_euler_x(0.70)],
-        5: [quat_from_euler_x(0.90), quat_from_euler_x(0.96), quat_from_euler_x(0.90)],
-        6: [quat_from_euler_x(0.85), quat_from_euler_x(0.88), quat_from_euler_x(0.85)],
-        7: [quat_from_euler_x(-0.35), quat_from_euler_x(0.40), quat_from_euler_x(-0.35)],
-        9: [quat_from_euler_x(0.40), quat_from_euler_x(-0.35), quat_from_euler_x(0.40)],
+    def bend(*degrees):
+        return [quat_from_euler_x(math.radians(v)) for v in degrees]
+
+    for planted in (False, True):
+        times = [0,.42,.84] if planted else [0,.13,.26,.39,.52]
+        count = len(times)
+        add_anim("QB_Set" if planted else "QB_Dropback", times, {
+            1: [quat_from_euler_xyz(-.12,-.38,.03)]*count,
+            2: [quat_from_euler_xyz(.10,.38+.13*math.sin(i*math.pi/2),0) for i in range(count)],
+            3: [quat_from_euler_xyz(.68,-.49,-.12)]*count,
+            4: [quat_from_euler_xyz(1.6,-.38,0)]*count,
+            5: [quat_from_euler_xyz(.55,.42,.09)]*count,
+            6: [quat_from_euler_xyz(1.85,.36,0)]*count,
+            7: bend(29,27,29) if planted else bend(-16,12,37,25,-16),
+            8: bend(-32,-30,-32) if planted else bend(-12,-37,-45,-25,-12),
+            9: bend(4,2,4) if planted else bend(37,25,-16,12,37),
+            10:bend(-26,-23,-26) if planted else bend(-45,-25,-12,-37,-45)
+        })
+    # Carry the ball tight while the off arm braces or balances.
+    for truck in (True,False):
+        add_anim("Truck" if truck else "Spin", [0,.105,.21,.33,.46], {
+            1: bend(-13,-47,-52,-32,-13) if truck else
+                [quat_from_euler_xyz(-.29,t,.2) for t in (0,.6,.2,-.46,0)],
+            2: bend(9,27,32,20,9) if truck else bend(8,15,12,8,8),
+            3: bend(22,88,102,68,19) if truck else bend(29,58,32,-15,20),
+            4: bend(74,64,39,59,75),
+            5: bend(18,29,32,22,18), 6:bend(109,121,119,116,109),
+            7: bend(41,55,16,-19,41),8:bend(-49,-74,-60,-30,-49),
+            9: bend(-19,12,54,37,-19),10:bend(-33,-41,-76,-58,-33)
+        })
+    add_anim("Salute",[0,.31,.69,1.21,1.65],{
+        1:bend(-15,-5,7,3,-9),2:bend(10,6,3,0,6),
+        3:bend(18,96,163,155,23),4:bend(75,56,16,22,68),
+        5:bend(18,24,26,23,18),6:bend(109,112,117,112,109),
+        7:bend(33,20,12,13,26),8:bend(-41,-26,-14,-16,-36),
+        9:bend(-16,-9,-4,-4,-7),10:bend(-30,-20,-9,-13,-24)
     })
     # 6. Handoff_Give (QB turns & extends ball smoothly to RB!)
     add_anim("Handoff_Give", [0.0, 0.25, 0.55], {
@@ -470,6 +560,15 @@ def build_rigged_player_glb():
             tracks[5] = [quat_from_euler_xyz(.31,0,.045)]*9
             tracks[6] = [quat_from_euler_xyz(1.93,.38,0)]*9
         add_anim("Run_Carrier" if carrying else "Run", [i*.071 for i in range(9)], tracks)
+    add_anim("Cut", [0.,.09,.22,.38], {
+        1: [quat_from_euler_xyz(-.31,twist,lean) for twist,lean in [(0,0),(.32,.32),(-.19,-.22),(0,0)]],
+        3: [quat_from_euler_xyz(.04,0,a) for a in [-.16,-1.22,-.74,-.18]],
+        5: [quat_from_euler_x(.31)]*4, 6:[quat_from_euler_x(1.93)]*4,
+        7: [quat_from_euler_xyz(.48,0,a) for a in [-.12,-.58,-.24,0]],
+        8: [quat_from_euler_x(a) for a in [-.52,-.91,-1.15,-.52]],
+        9: [quat_from_euler_x(a) for a in [.1,.78,.35,-.58]],
+        10:[quat_from_euler_x(a) for a in [-.43,-1.36,-.49,-.54]],
+    })
     # 10. QB_Throw
     add_anim("QB_Throw", [0.0, 0.14, 0.30, 0.52], {
         1: [quat_from_euler_xyz(0, 0.40, 0), quat_from_euler_xyz(-0.12, 0.65, 0), quat_from_euler_xyz(-0.30, -0.55, 0), quat_from_euler_xyz(-0.10, 0, 0)],
@@ -487,6 +586,7 @@ def build_rigged_player_glb():
         1: [quat_from_euler_x(-0.38), quat_from_euler_x(-0.44), quat_from_euler_x(-0.38)],
         3: [quat_from_euler_x(1.10), quat_from_euler_x(1.45), quat_from_euler_x(1.10)],
         5: [quat_from_euler_x(1.10), quat_from_euler_x(1.45), quat_from_euler_x(1.10)],
+        4: bend(58,23,58), 6: bend(52,18,52),
         7: [quat_from_euler_x(0.50), quat_from_euler_x(0.56), quat_from_euler_x(0.50)],
         8: [quat_from_euler_x(-0.68), quat_from_euler_x(-0.74), quat_from_euler_x(-0.68)],
         9: [quat_from_euler_x(0.50), quat_from_euler_x(0.56), quat_from_euler_x(0.50)],
@@ -535,7 +635,7 @@ def build_rigged_player_glb():
     path = os.path.join(MODELS_DIR, "player_rigged.glb")
     with open(path, "wb") as f:
         f.write(make_glb(gltf, bin_data))
-    print(f"Built rigged 3D player v3: {path} ({os.path.getsize(path)} bytes, 6 materials, 15 animations)")
+    print(f"Built rigged 3D player v3: {path} ({os.path.getsize(path)} bytes, 6 materials, {len(animations)} animations)")
 
 
 def build_stadium_glb():
