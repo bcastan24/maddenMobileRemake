@@ -36,62 +36,51 @@ func _build_splash() -> void:
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
 
-	var shade := ColorRect.new()
-	shade.color = Color(0.03, 0.04, 0.06, 0.38)
-	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(shade)
-
-	var hbox := HBoxContainer.new()
-	hbox.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	hbox.offset_left = 48; hbox.offset_right = -48; hbox.offset_top = 36; hbox.offset_bottom = -36
-	hbox.add_theme_constant_override("separation", 36)
-	hbox.alignment = BoxContainer.ALIGNMENT_CENTER
-	add_child(hbox)
-
-	# Cover Star OBJ #13 Card Showcase
-	var left_v := VBoxContainer.new()
-	left_v.alignment = BoxContainer.ALIGNMENT_CENTER
-	left_v.add_theme_constant_override("separation", 12)
-	var obj_tpl: Dictionary = GameStore.player_by_id.get("mm_obj_99", {})
-	if not obj_tpl.is_empty():
-		var card := ThemeFactory.make_player_card(obj_tpl, 99, false, Vector2(158, 218))
-		left_v.add_child(card)
-	hbox.add_child(left_v)
-
-	# Right Branding & TAP TO PLAY
-	var right_v := VBoxContainer.new()
-	right_v.alignment = BoxContainer.ALIGNMENT_CENTER
-	right_v.add_theme_constant_override("separation", 10)
-	var tag := PanelContainer.new()
-	tag.add_theme_stylebox_override("panel", ThemeFactory.make_flat(Color(0.05, 0.06, 0.09, 0.85), ThemeFactory.C_WARNING_TEXT, 1, 2))
-	tag.add_child(ThemeFactory.make_label("2015-16 CLASSIC 3D ENGINE · METAL", 12, ThemeFactory.C_WARNING_TEXT))
-	right_v.add_child(tag)
-
-	right_v.add_child(ThemeFactory.make_label("GRIDIRON\nMOBILE CLASSIC", 44, Color.WHITE, true, true))
-	right_v.add_child(ThemeFactory.make_label("32 NFL Franchises · Real Player Cutouts · Rigged 3D Stadium · Offline Save", 14, Color.WHITE, false, true))
-
-	var btn_row := HBoxContainer.new()
-	btn_row.add_theme_constant_override("separation", 12)
-	var tap_btn := ThemeFactory.make_button("TAP TO PLAY", "success", 20)
-	tap_btn.custom_minimum_size = Vector2(210, 48)
+	var safe := ThemeFactory.get_safe_margins(Vector2(1280, 720))
+	var title := VBoxContainer.new()
+	title.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
+	title.offset_left = -595 - safe["right"]
+	title.offset_right = -68 - safe["right"]
+	title.offset_top = -204
+	title.offset_bottom = 182
+	title.alignment = BoxContainer.ALIGNMENT_CENTER
+	title.add_theme_constant_override("separation", -12)
+	add_child(title)
+	for line in [["GRIDIRON", 112, Color.WHITE], ["MOBILE CLASSIC", 66, Color("#f54435")]]:
+		var word := ThemeFactory.make_label(line[0], line[1], line[2], true, true)
+		word.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		title.add_child(word)
+	var space := Control.new()
+	space.custom_minimum_size.y = 68
+	title.add_child(space)
+	var tap_btn := ThemeFactory.make_button("TAP TO PLAY", "metallic", 28)
+	tap_btn.custom_minimum_size = Vector2(310, 64)
+	tap_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	tap_btn.add_theme_stylebox_override("normal", ThemeFactory.make_flat(Color(0.02, 0.05, 0.09, 0.36), Color("#94c4e9"), 1, 0))
 	tap_btn.pressed.connect(func(): GameStore.sign_in("Guest"))
-	var acc_btn := ThemeFactory.make_button("SELECT AN ACCOUNT", "light", 15, ThemeFactory.C_ACCENT)
-	acc_btn.custom_minimum_size = Vector2(190, 48)
+	title.add_child(tap_btn)
+	var acc_btn := ThemeFactory.make_button("SELECT AN ACCOUNT", "metallic", 16, ThemeFactory.C_ACCENT)
+	acc_btn.position = Vector2(safe["left"] + 24, safe["top"] + 22)
+	acc_btn.custom_minimum_size = Vector2(214, 48)
 	acc_btn.pressed.connect(func(): _account_modal.visible = true)
-	btn_row.add_child(tap_btn); btn_row.add_child(acc_btn)
-	right_v.add_child(btn_row)
-	hbox.add_child(right_v)
+	add_child(acc_btn)
 
 	# S01b Light-Framed SELECT AN ACCOUNT Modal
+	var shade := ColorRect.new()
+	shade.color = Color(0,0,0,.52)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	shade.hide()
+	add_child(shade)
 	_account_modal = PanelContainer.new()
+	_account_modal.visibility_changed.connect(func(): shade.visible = _account_modal.visible)
 	_account_modal.visible = false
 	_account_modal.set_anchors_preset(Control.PRESET_CENTER)
-	_account_modal.offset_left = -220; _account_modal.offset_right = 220; _account_modal.offset_top = -110; _account_modal.offset_bottom = 110
+	_account_modal.offset_left = -380; _account_modal.offset_right = 380; _account_modal.offset_top = -145; _account_modal.offset_bottom = 145
 	_account_modal.add_theme_stylebox_override("panel", ThemeFactory.make_9patch("res://assets/ui/chrome_modal_light.png", 10))
 	var mv := VBoxContainer.new()
 	mv.add_theme_constant_override("separation", 10)
 	var mh := HBoxContainer.new()
-	mh.add_child(ThemeFactory.make_label("SELECT AN ACCOUNT", 20, ThemeFactory.C_ON_MODAL, true))
+	mh.add_child(ThemeFactory.make_label("SELECT AN ACCOUNT", 32, ThemeFactory.C_ON_MODAL, true))
 	var sp := Control.new(); sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL; mh.add_child(sp)
 	var xb := ThemeFactory.make_button("X", "danger", 13); xb.custom_minimum_size = Vector2(32, 28)
 	xb.pressed.connect(func(): _account_modal.visible = false)
@@ -102,6 +91,11 @@ func _build_splash() -> void:
 	_uid_input.placeholder_text = "Optional: Coach Name / Local UID..."
 	_uid_input.add_theme_stylebox_override("normal", ThemeFactory.make_flat(ThemeFactory.C_BG, ThemeFactory.C_BORDER, 1, 2))
 	_uid_input.add_theme_color_override("font_color", Color.WHITE)
+	_uid_input.custom_minimum_size.y = 60
+	var login := PanelContainer.new()
+	login.add_theme_stylebox_override("panel",ThemeFactory.make_flat(Color("#0d0c0f"),Color.TRANSPARENT,0,0))
+	login.add_child(ThemeFactory.make_label("LOG IN TO CONTINUE",24,Color.WHITE,true))
+	mv.add_child(login)
 	mv.add_child(_uid_input)
 
 	var mb := HBoxContainer.new(); mb.add_theme_constant_override("separation", 10)
@@ -112,7 +106,11 @@ func _build_splash() -> void:
 		if not _uid_input.text.strip_edges().is_empty(): GameStore.set_display_name(_uid_input.text)
 		GameStore.sign_in("Linked")
 	)
-	mb.add_child(gb); mb.add_child(lb)
+	for action in [gb,lb]:
+		action.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		action.custom_minimum_size.y = 62
+		action.add_theme_font_size_override("font_size",19)
+		mb.add_child(action)
 	mv.add_child(mb)
 	_account_modal.add_child(mv)
 	add_child(_account_modal)
@@ -160,7 +158,7 @@ func _build_pick_team() -> void:
 	add_child(outer)
 
 	var hdr := HBoxContainer.new()
-	hdr.add_child(ThemeFactory.make_label("SELECT YOUR TEAM (ALL 32 NFL FRANCHISES)", 24, Color.WHITE, true, true))
+	hdr.add_child(ThemeFactory.make_label("SELECT YOUR TEAM", 24, Color.WHITE, true, true))
 	var sp := Control.new(); sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL; hdr.add_child(sp)
 	_chosen_crest = TextureRect.new()
 	_chosen_crest.custom_minimum_size = Vector2(36, 36)
@@ -173,7 +171,9 @@ func _build_pick_team() -> void:
 	var sc := ScrollContainer.new()
 	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_team_grid = GridContainer.new()
-	_team_grid.columns = 8
+	_team_grid.columns = GameStore.teams.size()
+	sc.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_team_grid.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_team_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_team_grid.add_theme_constant_override("h_separation", 8)
 	_team_grid.add_theme_constant_override("v_separation", 8)
@@ -181,7 +181,7 @@ func _build_pick_team() -> void:
 	outer.add_child(sc)
 
 	var foot := HBoxContainer.new()
-	foot.add_child(ThemeFactory.make_label("Seeds 30 starter players for your franchise + 25,000 Coins", 13, ThemeFactory.C_MUTED))
+	foot.add_child(ThemeFactory.make_label("Swipe to browse teams", 13, ThemeFactory.C_MUTED))
 	var sp2 := Control.new(); sp2.size_flags_horizontal = Control.SIZE_EXPAND_FILL; foot.add_child(sp2)
 	var go_b := ThemeFactory.make_button("CLAIM FRANCHISE", "success", 17)
 	go_b.pressed.connect(func(): GameStore.select_favorite_team(_selected_abbr))
@@ -197,26 +197,35 @@ func _refresh_team_tiles() -> void:
 	_chosen_label.text = "%s %s" % [chosen["city"].to_upper(), chosen["name"].to_upper()]
 	_chosen_crest.texture = ThemeFactory.get_tex("res://assets/teams/%s.png" % _selected_abbr)
 
-	for t in GameStore.teams:
+	var sorted_teams := GameStore.teams.duplicate()
+	sorted_teams.sort_custom(func(a,b): return a["name"] < b["name"])
+	for t in sorted_teams:
 		var abbr: String = t["abbr"]
 		var is_sel := (abbr == _selected_abbr)
 		var tile := PanelContainer.new()
 		tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tile.custom_minimum_size = Vector2(118, 94)
+		tile.custom_minimum_size = Vector2(286, 458)
 		var col := Color(t["primaryHex"])
-		col.a = 0.72 if is_sel else 0.42
-		tile.add_theme_stylebox_override("panel", ThemeFactory.make_flat(col, ThemeFactory.C_WARNING_TEXT if is_sel else ThemeFactory.C_BORDER, 2 if is_sel else 1, 3))
+		col.a = 1.0
+		tile.add_theme_stylebox_override("panel", ThemeFactory.make_flat(Color("#090709"), ThemeFactory.C_WARNING_TEXT if is_sel else ThemeFactory.C_BORDER, 2 if is_sel else 1, 3))
 		var v := VBoxContainer.new()
 		v.alignment = BoxContainer.ALIGNMENT_CENTER
 		var crest := TextureRect.new()
 		crest.texture = ThemeFactory.get_tex("res://assets/teams/%s.png" % abbr)
-		crest.custom_minimum_size = Vector2(46, 46)
+		crest.custom_minimum_size = Vector2(240, 294)
 		crest.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		crest.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		v.add_child(crest)
-		var nl := ThemeFactory.make_label(t["name"].to_upper(), 12, Color.WHITE, false, true)
-		nl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		var team_bg := PanelContainer.new()
+		team_bg.add_theme_stylebox_override("panel",ThemeFactory.make_flat(col, Color.TRANSPARENT,0,0))
+		team_bg.add_child(crest)
+		v.add_child(team_bg)
+		v.add_child(ThemeFactory.make_label(t["city"].to_upper(), 19, ThemeFactory.C_MUTED, true))
+		var nl := ThemeFactory.make_label(t["name"].to_upper(), 30, Color.WHITE, true, true)
+		nl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 		v.add_child(nl)
+		var choose := ThemeFactory.make_button("SELECTED" if is_sel else "SELECT", "metallic", 18, ThemeFactory.C_ACCENT_TEXT)
+		choose.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		v.add_child(choose)
 		tile.add_child(v)
 		var hit := Button.new(); hit.flat = true; hit.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		hit.pressed.connect(func():

@@ -1,20 +1,13 @@
 """
-Generates real binary glTF 2.0 (.glb) 3D models for Godot 4:
-1. player_rigged.glb: Contoured humanoid NFL player mesh (helmet, facemask cage,
-   shoulder pads, athletic chest/back torso with UV region for jersey number,
-   upper/lower arms, gloves, hips, thighs, calves, cleats) bound to a 14-bone
-   skeletal rig with Inverse Bind Matrices and 7 multi-frame animations:
-   - Idle
-   - PreSnap
-   - Run
-   - QB_Throw
-   - Catch
-   - Tackle
-   - Kick
-2. stadium_bowl.glb: Full 3D NFL Stadium architecture (2-tier crowd stands on all 4 sides,
-   padded sidelines, 2 bright yellow NFL H/Y-shaped field goalposts, 4 towering stadium
-   light stanchions with glowing light heads, and a north endzone Jumbotron).
-Zero external dependencies — standard library struct + json only.
+Generates high-detail rigged binary glTF 2.0 (.glb) 3D models for Godot 4:
+1. player_rigged.glb: Athletic 6-material contoured NFL player rig (11 bones, 15 football animations):
+   - Surface 0: JerseyPrimary (V-taper chest, broad curved shoulder pads, collar cuff, jersey sleeves, team socks)
+   - Surface 1: GearHelmetPants (Glossy sculpted helmet dome, waist/hip girdle, muscular padded thigh pants, cleats)
+   - Surface 2: SkinTone (Athletic neck, lower face/jaw under helmet, bare biceps/forearms)
+   - Surface 3: FacemaskAndGloves (3-bar metallic wire facemask cage, helmet crown stripe, taped wrists & receiver gloves)
+   15 Animations: Idle, PreSnap, PreSnap_OL, PreSnap_QB, QB_Dropback, Handoff_Give, Handoff_Take,
+                  Run, Run_Carrier, QB_Throw, Catch, OL_Block, Tackle, Tackle_Fall, Kick
+2. stadium_bowl.glb: 3-tier stadium stands, concrete perimeter wall, yellow Y-goalposts, floodlights, Jumbotron.
 """
 import json
 import math
@@ -37,23 +30,23 @@ def make_glb(gltf_dict, bin_data: bytearray) -> bytes:
         json_bytes += b" "
     total_len = 12 + 8 + len(json_bytes) + 8 + len(bin_data)
     out = bytearray()
-    out += struct.pack("<III", 0x46546C67, 2, total_len)  # glTF, v2
-    out += struct.pack("<II", len(json_bytes), 0x4E4F534A)  # JSON
+    out += struct.pack("<III", 0x46546C67, 2, total_len)
+    out += struct.pack("<II", len(json_bytes), 0x4E4F534A)
     out += json_bytes
-    out += struct.pack("<II", len(bin_data), 0x004E4942)  # BIN
+    out += struct.pack("<II", len(bin_data), 0x004E4942)
     out += bin_data
     return bytes(out)
 
 
 def add_tapered_limb(pos_list, norm_list, uv_list, idx_list, jnt_list, wgt_list,
-                      cx, cy, cz, r_top, r_bot, height, bone_idx, segs=10):
+                      cx, cy, cz, rx_top, rz_top, rx_bot, rz_bot, height, bone_idx, segs=12):
     base = len(pos_list)
     hy = height * 0.5
-    for ring_i, (yy, rr) in enumerate([(cy + hy, r_top), (cy - hy, r_bot)]):
+    for ring_i, (yy, rx, rz) in enumerate([(cy + hy, rx_top, rz_top), (cy - hy, rx_bot, rz_bot)]):
         for s in range(segs + 1):
             ang = 2.0 * math.pi * s / segs
             nx, nz = math.cos(ang), math.sin(ang)
-            pos_list.append((cx + nx * rr, yy, cz + nz * rr))
+            pos_list.append((cx + nx * rx, yy, cz + nz * rz))
             norm_list.append((nx, 0.0, nz))
             uv_list.append((s / segs, float(ring_i)))
             jnt_list.append((bone_idx, 0, 0, 0))
@@ -61,7 +54,7 @@ def add_tapered_limb(pos_list, norm_list, uv_list, idx_list, jnt_list, wgt_list,
     for s in range(segs):
         a = base + s
         b = a + segs + 1
-        idx_list.extend([a, b, a + 1, a + 1, b, b + 1])
+        idx_list.extend([a, a + 1, b, a + 1, b + 1, b])
 
 
 def add_box(pos_list, norm_list, uv_list, idx_list, jnt_list, wgt_list,
@@ -89,7 +82,7 @@ def add_box(pos_list, norm_list, uv_list, idx_list, jnt_list, wgt_list,
 
 
 def add_uv_sphere(pos_list, norm_list, uv_list, idx_list, jnt_list, wgt_list,
-                  cx, cy, cz, rx, ry, rz, bone_idx, segs=12, rings=8, u_off=0.0, v_off=0.0, u_scale=0.25, v_scale=0.25):
+                  cx, cy, cz, rx, ry, rz, bone_idx, segs=14, rings=8):
     base = len(pos_list)
     for r in range(rings + 1):
         phi = math.pi * r / rings
@@ -100,14 +93,14 @@ def add_uv_sphere(pos_list, norm_list, uv_list, idx_list, jnt_list, wgt_list,
             nz = math.sin(phi) * math.sin(theta)
             pos_list.append((cx + nx * rx, cy + ny * ry, cz + nz * rz))
             norm_list.append((nx, ny, nz))
-            uv_list.append((u_off + (s / segs) * u_scale, v_off + (r / rings) * v_scale))
+            uv_list.append((s / segs, r / rings))
             jnt_list.append((bone_idx, 0, 0, 0))
             wgt_list.append((1.0, 0.0, 0.0, 0.0))
     for r in range(rings):
         for s in range(segs):
             a = base + r * (segs + 1) + s
             b = a + segs + 1
-            idx_list.extend([a, b, a + 1, a + 1, b, b + 1])
+            idx_list.extend([a, a + 1, b, a + 1, b + 1, b])
 
 
 def quat_from_euler_x(rad):
@@ -128,33 +121,20 @@ def quat_from_euler_xyz(rx, ry, rz):
 
 
 def build_rigged_player_glb():
-    # Bone hierarchy (14 joints):
-    # 0: Root (0, 0.92, 0)
-    # 1: Spine (0, 0.25, 0) -> child of 0
-    # 2: Head (0, 0.42, 0) -> child of 1
-    # 3: ArmL (-0.29, 0.30, 0) -> child of 1
-    # 4: ForearmL (0, -0.26, 0) -> child of 3
-    # 5: ArmR (0.29, 0.30, 0) -> child of 1
-    # 6: ForearmR (0, -0.26, 0) -> child of 5
-    # 7: ThighL (-0.12, -0.04, 0) -> child of 0
-    # 8: ShinL (0, -0.42, 0) -> child of 7
-    # 9: ThighR (0.12, -0.04, 0) -> child of 0
-    # 10: ShinR (0, -0.42, 0) -> child of 9
     joints = [
-        {"name": "Root",     "parent": -1, "t": [0.0, 0.92, 0.0],  "children": [1, 7, 9]},
-        {"name": "Spine",    "parent": 0,  "t": [0.0, 0.26, 0.0],  "children": [2, 3, 5]},
-        {"name": "Head",     "parent": 1,  "t": [0.0, 0.42, 0.0],  "children": []},
-        {"name": "ArmL",     "parent": 1,  "t": [-0.30, 0.26, 0.0], "children": [4]},
-        {"name": "ForearmL", "parent": 3,  "t": [0.0, -0.26, 0.0], "children": []},
-        {"name": "ArmR",     "parent": 1,  "t": [0.30, 0.26, 0.0],  "children": [6]},
-        {"name": "ForearmR", "parent": 5,  "t": [0.0, -0.26, 0.0], "children": []},
-        {"name": "ThighL",   "parent": 0,  "t": [-0.12, -0.04, 0.0], "children": [8]},
-        {"name": "ShinL",    "parent": 7,  "t": [0.0, -0.42, 0.0], "children": []},
-        {"name": "ThighR",   "parent": 0,  "t": [0.12, -0.04, 0.0], "children": [10]},
-        {"name": "ShinR",    "parent": 9,  "t": [0.0, -0.42, 0.0], "children": []},
+        {"name": "Root",     "parent": -1, "t": [0.0, 0.96, 0.0],   "children": [1, 7, 9]},
+        {"name": "Spine",    "parent": 0,  "t": [0.0, 0.25, 0.0],   "children": [2, 3, 5]},
+        {"name": "Head",     "parent": 1,  "t": [0.0, 0.44, 0.0],   "children": []},
+        {"name": "ArmL",     "parent": 1,  "t": [-0.277, 0.26, 0.0], "children": [4]},
+        {"name": "ForearmL", "parent": 3,  "t": [0.0, -0.27, 0.0],  "children": []},
+        {"name": "ArmR",     "parent": 1,  "t": [0.277, 0.26, 0.0],  "children": [6]},
+        {"name": "ForearmR", "parent": 5,  "t": [0.0, -0.27, 0.0],  "children": []},
+        {"name": "ThighL",   "parent": 0,  "t": [-0.112, -0.04, 0.0],"children": [8]},
+        {"name": "ShinL",    "parent": 7,  "t": [0.0, -0.44, 0.0],  "children": []},
+        {"name": "ThighR",   "parent": 0,  "t": [0.112, -0.04, 0.0], "children": [10]},
+        {"name": "ShinR",    "parent": 9,  "t": [0.0, -0.44, 0.0],  "children": []},
     ]
 
-    # World bind positions for each bone (pure translation -> IBM is -world_pos)
     world_pos = [None] * len(joints)
     for i, j in enumerate(joints):
         tx, ty, tz = j["t"]
@@ -164,36 +144,88 @@ def build_rigged_player_glb():
             px, py, pz = world_pos[j["parent"]]
             world_pos[i] = (px + tx, py + ty, pz + tz)
 
-    # Split into 2 primitives so we can swap team Jersey material vs Helmet/Pants/Skin cleanly in Godot!
-    # Mesh 0: Jersey + Shoulder Pads (Primary Uniform color material 0)
-    # Mesh 1: Pants + Helmet + Facemask + Gloves + Cleats (Secondary/Accent material 1)
-    def empty_bufs():
+    def empty():
         return [], [], [], [], [], []
 
-    p0, n0, uv0, i0, j0, w0 = empty_bufs()
-    p1, n1, uv1, i1, j1, w1 = empty_bufs()
+    # Jersey, helmet, skin, tape, pants and dark equipment.
+    bufs = [empty() for _ in range(6)]
 
-    # Spine & Contoured Shoulder Pads (Material 0: Jersey)
+    # Surface 0: Athletic Jersey Chest, Wide Sculpted Shoulder Pads, Sleeves, High Socks
+    p0, n0, uv0, i0, j0, w0 = bufs[0]
     bx, by, bz = world_pos[1]
-    add_tapered_limb(p0, n0, uv0, i0, j0, w0, bx, by + 0.08, bz, 0.24, 0.17, 0.44, 1, segs=12) # Athletic V-taper torso
-    add_uv_sphere(p0, n0, uv0, i0, j0, w0, bx, by + 0.24, bz, 0.34, 0.11, 0.17, 1, segs=14, rings=6) # Curved shoulder pads
-    add_tapered_limb(p0, n0, uv0, i0, j0, w0, world_pos[3][0], world_pos[3][1] - 0.09, 0.0, 0.085, 0.07, 0.22, 3, segs=10)
-    add_tapered_limb(p0, n0, uv0, i0, j0, w0, world_pos[5][0], world_pos[5][1] - 0.09, 0.0, 0.085, 0.07, 0.22, 5, segs=10)
+    add_tapered_limb(p0, n0, uv0, i0, j0, w0, bx, by + 0.08, bz, 0.275, 0.178, 0.192, 0.145, 0.49, 1, segs=14)
+    add_uv_sphere(p0, n0, uv0, i0, j0, w0, bx, by + 0.25, bz, 0.342, 0.127, 0.186, 1, segs=16, rings=7)
+    add_tapered_limb(p0, n0, uv0, i0, j0, w0, world_pos[3][0], world_pos[3][1] - 0.08, 0.0, 0.104, 0.114, 0.09, 0.092, 0.20, 3, segs=10)
+    add_tapered_limb(p0, n0, uv0, i0, j0, w0, world_pos[5][0], world_pos[5][1] - 0.08, 0.0, 0.104, 0.114, 0.09, 0.092, 0.20, 5, segs=10)
+    # High football socks on upper shins
+    add_tapered_limb(p0, n0, uv0, i0, j0, w0, world_pos[8][0], world_pos[8][1] - 0.15, 0.0, 0.078, 0.078, 0.062, 0.062, 0.26, 8, segs=10)
+    add_tapered_limb(p0, n0, uv0, i0, j0, w0, world_pos[10][0], world_pos[10][1] - 0.15, 0.0, 0.078, 0.078, 0.062, 0.062, 0.26, 10, segs=10)
 
-    # Hips, Tapered Thighs, Calves, Forearms, Gloves, Glossy Helmet, Facemask (Material 1)
+    # Surface 1: Glossy NFL Helmet Shell, Hips/Girdle, Muscular Thigh Pants
+    p1, n1, uv1, i1, j1, w1 = bufs[1]
     rx, ry, rz = world_pos[0]
-    add_tapered_limb(p1, n1, uv1, i1, j1, w1, rx, ry - 0.02, rz, 0.19, 0.17, 0.22, 0, segs=12)
+    add_tapered_limb(*bufs[4], rx, ry - 0.02, rz, 0.212, 0.151, 0.223, 0.148, 0.232, 0, segs=14)
     hx, hy, hz = world_pos[2]
-    add_uv_sphere(p1, n1, uv1, i1, j1, w1, hx, hy + 0.14, hz, 0.165, 0.175, 0.175, 2, segs=16, rings=10)
-    add_box(p1, n1, uv1, i1, j1, w1, hx, hy + 0.09, hz - 0.165, 0.18, 0.09, 0.05, 2)
-    add_tapered_limb(p1, n1, uv1, i1, j1, w1, world_pos[4][0], world_pos[4][1] - 0.12, 0.0, 0.058, 0.048, 0.24, 4, segs=10)
-    add_tapered_limb(p1, n1, uv1, i1, j1, w1, world_pos[6][0], world_pos[6][1] - 0.12, 0.0, 0.058, 0.048, 0.24, 6, segs=10)
-    add_tapered_limb(p1, n1, uv1, i1, j1, w1, world_pos[7][0], world_pos[7][1] - 0.20, 0.0, 0.092, 0.068, 0.40, 7, segs=10)
-    add_tapered_limb(p1, n1, uv1, i1, j1, w1, world_pos[9][0], world_pos[9][1] - 0.20, 0.0, 0.092, 0.068, 0.40, 9, segs=10)
-    add_tapered_limb(p1, n1, uv1, i1, j1, w1, world_pos[8][0], world_pos[8][1] - 0.20, 0.0, 0.064, 0.048, 0.38, 8, segs=10)
-    add_box(p1, n1, uv1, i1, j1, w1, world_pos[8][0], world_pos[8][1] - 0.42, -0.05, 0.12, 0.08, 0.22, 8)
-    add_tapered_limb(p1, n1, uv1, i1, j1, w1, world_pos[10][0], world_pos[10][1] - 0.20, 0.0, 0.064, 0.048, 0.38, 10, segs=10)
-    add_box(p1, n1, uv1, i1, j1, w1, world_pos[10][0], world_pos[10][1] - 0.42, -0.05, 0.12, 0.08, 0.22, 10)
+    add_uv_sphere(p1, n1, uv1, i1, j1, w1, hx, hy + 0.15, hz, 0.175, 0.185, 0.185, 2, segs=18, rings=10)
+    add_tapered_limb(*bufs[4], world_pos[7][0], world_pos[7][1] - 0.21, 0.0, 0.122, 0.135, 0.091, 0.092, 0.42, 7, segs=12)
+    add_tapered_limb(*bufs[4], world_pos[9][0], world_pos[9][1] - 0.21, 0.0, 0.122, 0.135, 0.091, 0.092, 0.42, 9, segs=12)
+
+    # Surface 2: Athletic Skin (Neck, Lower Face, Upper Arms Below Sleeves, Bare Forearms)
+    p2, n2, uv2, i2, j2, w2 = bufs[2]
+    add_tapered_limb(p2, n2, uv2, i2, j2, w2, hx, hy - 0.01, hz, 0.082, 0.082, 0.095, 0.095, 0.14, 2, segs=10)
+    add_uv_sphere(*bufs[2], hx, hy+.088, -.106, .111, .096, .084, 2)
+    add_uv_sphere(*bufs[5], hx, hy+.146, -.128, .128, .046, .076, 2)
+    add_uv_sphere(*bufs[3], hx, hy+.018, -.143, .074, .028, .049, 2)
+    add_tapered_limb(p2, n2, uv2, i2, j2, w2, world_pos[4][0], world_pos[4][1] - 0.10, 0.0, 0.068, 0.068, 0.055, 0.055, 0.22, 4, segs=10)
+    add_tapered_limb(p2, n2, uv2, i2, j2, w2, world_pos[6][0], world_pos[6][1] - 0.10, 0.0, 0.068, 0.068, 0.055, 0.055, 0.22, 6, segs=10)
+    # Lower bare ankles/legs just below socks
+    add_tapered_limb(p2, n2, uv2, i2, j2, w2, world_pos[8][0], world_pos[8][1] - 0.33, 0.0, 0.058, 0.058, 0.052, 0.052, 0.12, 8, segs=10)
+    add_tapered_limb(p2, n2, uv2, i2, j2, w2, world_pos[10][0], world_pos[10][1] - 0.33, 0.0, 0.058, 0.058, 0.052, 0.052, 0.12, 10, segs=10)
+
+    # Surface 3: Facemask Steel Cage, Helmet Crown Stripe, Wrist Tape/Gloves, Cleats
+    p3, n3, uv3, i3, j3, w3 = bufs[3]
+    # Fill the joints through the full range of flexion.
+    for side, arm, thigh in [(-1, 3, 7), (1, 5, 9)]:
+        x, y, _ = world_pos[arm]
+        add_uv_sphere(*bufs[0], x, y, 0, .107, .105, .135, arm)
+        add_tapered_limb(*bufs[2], x, y-.207, 0, .084, .083, .066, .066, .155, arm)
+        add_uv_sphere(*bufs[2], x, y-.27, 0, .069, .072, .069, arm)
+        add_tapered_limb(*bufs[1], x, y-.14, 0, .091, .091, .09, .09, .025, arm)
+        x, y, _ = world_pos[thigh]
+        add_uv_sphere(*bufs[4], x, y, 0, .116, .11, .116, thigh)
+        add_uv_sphere(*bufs[4], x, y-.44, 0, .087, .095, .089, thigh)
+        add_box(*bufs[3], side*.102, hy+.12, -.137, .018, .022, .14, 2)
+        add_uv_sphere(*bufs[3], side*.157, hy+.115, -.022, .023, .042, .042, 2)
+    add_uv_sphere(*bufs[0], 0, 1.085, 0, .211, .092, .15, 0)
+    add_tapered_limb(*bufs[3], 0, 1.056, 0, .222, .153, .222, .153, .035, 0)
+    # 3-bar wire facemask cage + helmet stripe
+    add_box(p3, n3, uv3, i3, j3, w3, hx, hy + 0.14, hz - 0.19, 0.19, 0.018, 0.025, 2)
+    add_box(p3, n3, uv3, i3, j3, w3, hx, hy + 0.095, hz - 0.20, 0.20, 0.018, 0.025, 2)
+    add_box(p3, n3, uv3, i3, j3, w3, hx, hy + 0.05, hz - 0.18, 0.18, 0.018, 0.025, 2)
+    add_box(p3, n3, uv3, i3, j3, w3, hx - 0.055, hy + 0.095, hz - 0.195, 0.018, 0.10, 0.025, 2)
+    add_box(p3, n3, uv3, i3, j3, w3, hx + 0.055, hy + 0.095, hz - 0.195, 0.018, 0.10, 0.025, 2)
+    add_uv_sphere(*bufs[4], 0, .938, 0, .232, .156, .159, 0)
+    add_uv_sphere(*bufs[0], 0, 1.105, 0, .20, .127, .146, 1)
+    add_uv_sphere(*bufs[2], 0, 1.622, 0, .103, .107, .097, 1)
+    # Contoured crown stripe follows the helmet instead of floating above it.
+    for i in range(-5, 8):
+        theta = i * .185
+        add_uv_sphere(*bufs[3], 0, hy+.15+.182*math.cos(theta), .182*math.sin(theta),
+                      .023, .011, .023, 2, segs=8, rings=4)
+    for side, wrist, leg in [(-1,4,8), (1,6,10)]:
+        x, y, _ = world_pos[wrist]
+        add_tapered_limb(*bufs[3], x, y-.175, 0, .061, .061, .058, .058, .047, wrist)
+        add_uv_sphere(*bufs[3], x, y-.249, -.016, .052, .08, .058, wrist)
+        add_uv_sphere(*bufs[3], x-side*.042, y-.232, -.049, .026, .044, .023, wrist)
+        x, y, _ = world_pos[leg]
+        add_uv_sphere(*bufs[0], x, y-.145, .019, .074, .131, .073, leg)
+        add_tapered_limb(*bufs[3], x, y-.324, 0, .064, .064, .056, .056, .136, leg)
+        add_tapered_limb(*bufs[3], x, y-.102, 0, .079, .079, .078, .078, .024, leg)
+        add_uv_sphere(*bufs[5], x, y-.421, -.052, .077, .068, .146, leg)
+        add_uv_sphere(*bufs[3], x, y-.46, -.052, .076, .023, .143, leg)
+        add_box(*bufs[0], x+side*.102, y+.246, 0, .017, .336, .037, leg-1)
+    add_uv_sphere(*bufs[5], 0, 1.558, -.012, .116, .036, .129, 1)
+    add_box(*bufs[3], 0, 1.056, -.153, .076, .043, .01, 0)
 
     bin_data = bytearray()
     buffer_views = []
@@ -202,133 +234,111 @@ def build_rigged_player_glb():
     def push_vec3(arr, target=34962, with_minmax=False):
         align4(bin_data)
         off = len(bin_data)
-        mn = [1e9, 1e9, 1e9]
-        mx = [-1e9, -1e9, -1e9]
+        mn = [min(x[0] for x in arr), min(x[1] for x in arr), min(x[2] for x in arr)] if with_minmax else None
+        mx = [max(x[0] for x in arr), max(x[1] for x in arr), max(x[2] for x in arr)] if with_minmax else None
         for x, y, z in arr:
             bin_data.extend(struct.pack("<fff", x, y, z))
-            if with_minmax:
-                mn = [min(mn[0], x), min(mn[1], y), min(mn[2], z)]
-                mx = [max(mx[0], x), max(mx[1], y), max(mx[2], z)]
-        bv_idx = len(buffer_views)
+        bv = len(buffer_views)
         buffer_views.append({"buffer": 0, "byteOffset": off, "byteLength": len(bin_data) - off, "target": target})
-        acc = {"bufferView": bv_idx, "componentType": 5126, "count": len(arr), "type": "VEC3"}
+        acc = {"bufferView": bv, "componentType": 5126, "count": len(arr), "type": "VEC3"}
         if with_minmax:
-            acc["min"] = mn
-            acc["max"] = mx
-        acc_idx = len(accessors)
+            acc["min"], acc["max"] = mn, mx
+        ai = len(accessors)
         accessors.append(acc)
-        return acc_idx
+        return ai
 
     def push_vec2(arr):
         align4(bin_data)
         off = len(bin_data)
         for u, v in arr:
             bin_data.extend(struct.pack("<ff", u, v))
-        bv_idx = len(buffer_views)
+        bv = len(buffer_views)
         buffer_views.append({"buffer": 0, "byteOffset": off, "byteLength": len(bin_data) - off, "target": 34962})
-        acc_idx = len(accessors)
-        accessors.append({"bufferView": bv_idx, "componentType": 5126, "count": len(arr), "type": "VEC2"})
-        return acc_idx
+        ai = len(accessors)
+        accessors.append({"bufferView": bv, "componentType": 5126, "count": len(arr), "type": "VEC2"})
+        return ai
 
     def push_vec4_f(arr):
         align4(bin_data)
         off = len(bin_data)
         for a, b, c, d in arr:
             bin_data.extend(struct.pack("<ffff", a, b, c, d))
-        bv_idx = len(buffer_views)
+        bv = len(buffer_views)
         buffer_views.append({"buffer": 0, "byteOffset": off, "byteLength": len(bin_data) - off, "target": 34962})
-        acc_idx = len(accessors)
-        accessors.append({"bufferView": bv_idx, "componentType": 5126, "count": len(arr), "type": "VEC4"})
-        return acc_idx
+        ai = len(accessors)
+        accessors.append({"bufferView": bv, "componentType": 5126, "count": len(arr), "type": "VEC4"})
+        return ai
 
     def push_vec4_u16(arr):
         align4(bin_data)
         off = len(bin_data)
         for a, b, c, d in arr:
             bin_data.extend(struct.pack("<HHHH", a, b, c, d))
-        bv_idx = len(buffer_views)
+        bv = len(buffer_views)
         buffer_views.append({"buffer": 0, "byteOffset": off, "byteLength": len(bin_data) - off, "target": 34962})
-        acc_idx = len(accessors)
-        accessors.append({"bufferView": bv_idx, "componentType": 5123, "count": len(arr), "type": "VEC4"})
-        return acc_idx
+        ai = len(accessors)
+        accessors.append({"bufferView": bv, "componentType": 5123, "count": len(arr), "type": "VEC4"})
+        return ai
 
     def push_u16(arr):
         align4(bin_data)
         off = len(bin_data)
         for idx in arr:
             bin_data.extend(struct.pack("<H", idx))
-        bv_idx = len(buffer_views)
+        bv = len(buffer_views)
         buffer_views.append({"buffer": 0, "byteOffset": off, "byteLength": len(bin_data) - off, "target": 34963})
-        acc_idx = len(accessors)
-        accessors.append({"bufferView": bv_idx, "componentType": 5123, "count": len(arr), "type": "SCALAR"})
-        return acc_idx
+        ai = len(accessors)
+        accessors.append({"bufferView": bv, "componentType": 5123, "count": len(arr), "type": "SCALAR"})
+        return ai
 
     def push_scalar_f(arr, with_minmax=False):
         align4(bin_data)
         off = len(bin_data)
         for v in arr:
             bin_data.extend(struct.pack("<f", v))
-        bv_idx = len(buffer_views)
+        bv = len(buffer_views)
         buffer_views.append({"buffer": 0, "byteOffset": off, "byteLength": len(bin_data) - off})
-        acc = {"bufferView": bv_idx, "componentType": 5126, "count": len(arr), "type": "SCALAR"}
+        acc = {"bufferView": bv, "componentType": 5126, "count": len(arr), "type": "SCALAR"}
         if with_minmax:
-            acc["min"] = [min(arr)]
-            acc["max"] = [max(arr)]
-        acc_idx = len(accessors)
+            acc["min"], acc["max"] = [min(arr)], [max(arr)]
+        ai = len(accessors)
         accessors.append(acc)
-        return acc_idx
+        return ai
 
     def push_quat(arr):
         align4(bin_data)
         off = len(bin_data)
         for q in arr:
             bin_data.extend(struct.pack("<ffff", q[0], q[1], q[2], q[3]))
-        bv_idx = len(buffer_views)
+        bv = len(buffer_views)
         buffer_views.append({"buffer": 0, "byteOffset": off, "byteLength": len(bin_data) - off})
-        acc_idx = len(accessors)
-        accessors.append({"bufferView": bv_idx, "componentType": 5126, "count": len(arr), "type": "VEC4"})
-        return acc_idx
+        ai = len(accessors)
+        accessors.append({"bufferView": bv, "componentType": 5126, "count": len(arr), "type": "VEC4"})
+        return ai
 
-    prim0 = {
-        "attributes": {
-            "POSITION": push_vec3(p0, with_minmax=True),
-            "NORMAL": push_vec3(n0),
-            "TEXCOORD_0": push_vec2(uv0),
-            "JOINTS_0": push_vec4_u16(j0),
-            "WEIGHTS_0": push_vec4_f(w0),
-        },
-        "indices": push_u16(i0),
-        "material": 0,
-    }
-    prim1 = {
-        "attributes": {
-            "POSITION": push_vec3(p1, with_minmax=True),
-            "NORMAL": push_vec3(n1),
-            "TEXCOORD_0": push_vec2(uv1),
-            "JOINTS_0": push_vec4_u16(j1),
-            "WEIGHTS_0": push_vec4_f(w1),
-        },
-        "indices": push_u16(i1),
-        "material": 1,
-    }
+    prims = []
+    for mat_i, (pp, nn, uu, ii, jj, ww) in enumerate(bufs):
+        prims.append({
+            "attributes": {
+                "POSITION": push_vec3(pp, with_minmax=True),
+                "NORMAL": push_vec3(nn),
+                "TEXCOORD_0": push_vec2(uu),
+                "JOINTS_0": push_vec4_u16(jj),
+                "WEIGHTS_0": push_vec4_f(ww),
+            },
+            "indices": push_u16(ii),
+            "material": mat_i,
+        })
 
-    # Inverse Bind Matrices
     align4(bin_data)
     ibm_off = len(bin_data)
     for wx, wy, wz in world_pos:
-        mat = [
-            1, 0, 0, 0,
-            0, 1, 0, 0,
-            0, 0, 1, 0,
-            -wx, -wy, -wz, 1,
-        ]
-        bin_data.extend(struct.pack("<16f", *mat))
+        bin_data.extend(struct.pack("<16f", 1,0,0,0, 0,1,0,0, 0,0,1,0, -wx,-wy,-wz,1))
     ibm_bv = len(buffer_views)
     buffer_views.append({"buffer": 0, "byteOffset": ibm_off, "byteLength": len(bin_data) - ibm_off})
     ibm_acc = len(accessors)
     accessors.append({"bufferView": ibm_bv, "componentType": 5126, "count": len(joints), "type": "MAT4"})
 
-    # Nodes: 0..10 = bones, 11 = SkinnedMesh, 12 = SceneRoot
     nodes = []
     for j in joints:
         n = {"name": j["name"], "translation": j["t"]}
@@ -340,86 +350,180 @@ def build_rigged_player_glb():
     root_node_idx = len(nodes)
     nodes.append({"name": "GridironPlayer", "children": [0, mesh_node_idx]})
 
-    # Build 7 skeletal animations
     animations = []
 
     def add_anim(name, times, rot_tracks):
+        if name.startswith("PreSnap") or name == "OL_Block":
+            rot_tracks[2] = [quat_from_euler_x(.55 if name == "PreSnap_OL" else .26)] * len(times)
+        if name == "Idle":
+            for arm, side in [(3,-1),(5,1)]:
+                rot_tracks[arm] = [quat_from_euler_xyz(-.21,0,side*.135)]*3
+                rot_tracks[arm+1] = [quat_from_euler_x(.63)]*3
+            rot_tracks[7] = [quat_from_euler_x(.26)]*3
+            rot_tracks[9] = [quat_from_euler_x(-.08)]*3
+            rot_tracks[8] = [quat_from_euler_x(-.29)]*3
+        if name == "QB_Throw":
+            rot_tracks[3] = [quat_from_euler_x(a) for a in [1.2,1.52,.64,.28]]
+            rot_tracks[5] = [quat_from_euler_xyz(*v) for v in [(.85,0,.15),(2.75,-.42,.66),(1.95,.24,.12),(.63,.32,-.48)]]
+            rot_tracks[6] = [quat_from_euler_x(a) for a in [1.42,1.06,.18,.36]]
+        if name == "Catch":
+            for arm, side in [(3,-1),(5,1)]:
+                rot_tracks[arm] = [quat_from_euler_xyz(a, side*.39, 0) for a in [1.2,2.04,.6]]
+                rot_tracks[arm+1] = [quat_from_euler_x(a) for a in [.4,.18,1.29]]
+        # Reset unused joints when blending out of a throw, tackle or sprint.
+        for bone in range(len(joints)):
+            rot_tracks.setdefault(bone, [quat_from_euler_x(0)] * len(times))
         time_acc = push_scalar_f(times, with_minmax=True)
-        samplers = []
-        channels = []
+        samplers, channels = [], []
         for bone_idx, quats in rot_tracks.items():
             q_acc = push_quat(quats)
             s_idx = len(samplers)
             samplers.append({"input": time_acc, "interpolation": "LINEAR", "output": q_acc})
             channels.append({"sampler": s_idx, "target": {"node": bone_idx, "path": "rotation"}})
+        heights = {
+            "Run": [.89,.925,.91,.96,.89,.925,.91,.96,.89],
+            "Run_Carrier": [.89,.925,.91,.96,.89,.925,.91,.96,.89],
+            "Tackle": [.96, .59, .43],
+            "Tackle_Fall": [.96, .68, .35],
+        }.get(name)
+        if heights is None:
+            heights = [{"PreSnap": .91, "PreSnap_OL": .79, "OL_Block": .89}.get(name, .96)] * len(times)
+        pos = push_vec3([(0, h, 0) for h in heights])
+        channels.append({"sampler": len(samplers), "target": {"node": 0, "path": "translation"}})
+        samplers.append({"input": time_acc, "interpolation": "LINEAR", "output": pos})
         animations.append({"name": name, "channels": channels, "samplers": samplers})
 
-    # 1. Idle (subtle athletic breathing)
-    add_anim("Idle", [0.0, 0.6, 1.2], {
-        1: [quat_from_euler_x(0.08), quat_from_euler_x(0.12), quat_from_euler_x(0.08)],
-        3: [quat_from_euler_x(0.15), quat_from_euler_x(0.20), quat_from_euler_x(0.15)],
-        5: [quat_from_euler_x(0.15), quat_from_euler_x(0.20), quat_from_euler_x(0.15)],
+    # 1. Idle
+    add_anim("Idle", [0.0, 0.7, 1.4], {
+        1: [quat_from_euler_x(-0.08), quat_from_euler_x(-0.12), quat_from_euler_x(-0.08)],
+        3: [quat_from_euler_x(0.18), quat_from_euler_x(0.24), quat_from_euler_x(0.18)],
+        5: [quat_from_euler_x(0.18), quat_from_euler_x(0.24), quat_from_euler_x(0.18)],
     })
-
-    # 2. PreSnap (3-point / ready crouch)
-    add_anim("PreSnap", [0.0, 0.5], {
-        1: [quat_from_euler_x(-0.35), quat_from_euler_x(-0.38)],
-        7: [quat_from_euler_x(0.45), quat_from_euler_x(0.48)],
-        8: [quat_from_euler_x(-0.65), quat_from_euler_x(-0.68)],
-        9: [quat_from_euler_x(0.45), quat_from_euler_x(0.48)],
-        10: [quat_from_euler_x(-0.65), quat_from_euler_x(-0.68)],
+    # 2. PreSnap (Skill stance)
+    add_anim("PreSnap", [0.0, 0.6], {
+        1: [quat_from_euler_x(-0.34), quat_from_euler_x(-0.37)],
+        7: [quat_from_euler_x(0.42), quat_from_euler_x(0.45)],
+        8: [quat_from_euler_x(-0.60), quat_from_euler_x(-0.64)],
+        9: [quat_from_euler_x(0.42), quat_from_euler_x(0.45)],
+        10: [quat_from_euler_x(-0.60), quat_from_euler_x(-0.64)],
     })
-
-    # 3. Run Cycle (dynamic 5-keyframe full football sprint)
-    t_run = [0.0, 0.15, 0.30, 0.45, 0.60]
-    add_anim("Run", t_run, {
-        1:  [quat_from_euler_x(-0.18)] * 5,
-        7:  [quat_from_euler_x(0.85),  quat_from_euler_x(0.10),  quat_from_euler_x(-0.70), quat_from_euler_x(0.15),  quat_from_euler_x(0.85)],
-        8:  [quat_from_euler_x(-0.25), quat_from_euler_x(-0.95), quat_from_euler_x(-0.45), quat_from_euler_x(-0.15), quat_from_euler_x(-0.25)],
-        9:  [quat_from_euler_x(-0.70), quat_from_euler_x(0.15),  quat_from_euler_x(0.85),  quat_from_euler_x(0.10),  quat_from_euler_x(-0.70)],
-        10: [quat_from_euler_x(-0.45), quat_from_euler_x(-0.15), quat_from_euler_x(-0.25), quat_from_euler_x(-0.95), quat_from_euler_x(-0.45)],
-        3:  [quat_from_euler_x(-0.65), quat_from_euler_x(0.0),   quat_from_euler_x(0.75),  quat_from_euler_x(0.0),   quat_from_euler_x(-0.65)],
-        4:  [quat_from_euler_x(1.10)] * 5,
-        5:  [quat_from_euler_x(0.75),  quat_from_euler_x(0.0),   quat_from_euler_x(-0.65), quat_from_euler_x(0.0),   quat_from_euler_x(0.75)],
-        6:  [quat_from_euler_x(1.10)] * 5,
+    # 3. PreSnap_OL (Deep 3-point lineman crouch)
+    add_anim("PreSnap_OL", [0.0, 0.6], {
+        1: [quat_from_euler_x(-0.82), quat_from_euler_x(-0.85)],
+        3: [quat_from_euler_x(0.65), quat_from_euler_x(0.68)],
+        5: [quat_from_euler_x(0.95), quat_from_euler_x(0.98)],
+        7: [quat_from_euler_x(0.85), quat_from_euler_x(0.88)],
+        8: [quat_from_euler_x(-1.05), quat_from_euler_x(-1.08)],
+        9: [quat_from_euler_x(0.85), quat_from_euler_x(0.88)],
+        10: [quat_from_euler_x(-1.05), quat_from_euler_x(-1.08)],
     })
-
-    # 4. QB_Throw (arm cock back + whip forward)
-    add_anim("QB_Throw", [0.0, 0.16, 0.34, 0.55], {
-        1: [quat_from_euler_xyz(0, 0.35, 0), quat_from_euler_xyz(-0.1, 0.55, 0), quat_from_euler_xyz(-0.25, -0.45, 0), quat_from_euler_xyz(0, 0, 0)],
-        5: [quat_from_euler_x(0.8), quat_from_euler_x(2.2), quat_from_euler_x(-1.1), quat_from_euler_x(0.2)],
-        6: [quat_from_euler_x(1.3), quat_from_euler_x(1.4), quat_from_euler_x(0.3), quat_from_euler_x(0.8)],
+    # 4. PreSnap_QB (Under-center QB ready)
+    add_anim("PreSnap_QB", [0.0, 0.5], {
+        1: [quat_from_euler_x(-0.42), quat_from_euler_x(-0.45)],
+        3: [quat_from_euler_x(0.75), quat_from_euler_x(0.78)],
+        5: [quat_from_euler_x(0.75), quat_from_euler_x(0.78)],
+        7: [quat_from_euler_x(0.32), quat_from_euler_x(0.35)],
+        9: [quat_from_euler_x(0.32), quat_from_euler_x(0.35)],
     })
-
-    # 5. Catch (both arms extend high)
-    add_anim("Catch", [0.0, 0.2, 0.45], {
-        3: [quat_from_euler_x(1.8), quat_from_euler_x(2.3), quat_from_euler_x(0.9)],
-        5: [quat_from_euler_x(1.8), quat_from_euler_x(2.3), quat_from_euler_x(0.9)],
+    # 5. QB_Dropback (Backpedal scanning receivers with ball cradled)
+    add_anim("QB_Dropback", [0.0, 0.25, 0.50], {
+        1: [quat_from_euler_xyz(-0.10, -0.15, 0), quat_from_euler_xyz(-0.14, 0.15, 0), quat_from_euler_xyz(-0.10, -0.15, 0)],
+        3: [quat_from_euler_x(0.85), quat_from_euler_x(0.92), quat_from_euler_x(0.85)],
+        4: [quat_from_euler_x(0.70), quat_from_euler_x(0.75), quat_from_euler_x(0.70)],
+        5: [quat_from_euler_x(0.90), quat_from_euler_x(0.96), quat_from_euler_x(0.90)],
+        6: [quat_from_euler_x(0.85), quat_from_euler_x(0.88), quat_from_euler_x(0.85)],
+        7: [quat_from_euler_x(-0.35), quat_from_euler_x(0.40), quat_from_euler_x(-0.35)],
+        9: [quat_from_euler_x(0.40), quat_from_euler_x(-0.35), quat_from_euler_x(0.40)],
     })
-
-    # 6. Tackle (horizontal lunge/hit)
-    add_anim("Tackle", [0.0, 0.2, 0.5], {
-        0: [quat_from_euler_x(0.0), quat_from_euler_x(-1.05), quat_from_euler_x(-1.15)],
-        3: [quat_from_euler_x(0.5), quat_from_euler_x(1.5), quat_from_euler_x(1.2)],
-        5: [quat_from_euler_x(0.5), quat_from_euler_x(1.5), quat_from_euler_x(1.2)],
+    # 6. Handoff_Give (QB turns & extends ball smoothly to RB!)
+    add_anim("Handoff_Give", [0.0, 0.25, 0.55], {
+        1: [quat_from_euler_xyz(-0.20, 0.45, 0), quat_from_euler_xyz(-0.28, 0.95, 0), quat_from_euler_xyz(-0.18, 0.65, 0)],
+        3: [quat_from_euler_x(0.65), quat_from_euler_x(1.35), quat_from_euler_x(1.15)],
+        5: [quat_from_euler_x(0.65), quat_from_euler_x(1.35), quat_from_euler_x(1.15)],
+        4: [quat_from_euler_x(0.55), quat_from_euler_x(0.15), quat_from_euler_x(0.25)],
+        6: [quat_from_euler_x(0.55), quat_from_euler_x(0.15), quat_from_euler_x(0.25)],
     })
+    # 7. Handoff_Take (RB forms pocket & clamps ball through mesh!)
+    add_anim("Handoff_Take", [0.0, 0.25, 0.55], {
+        1: [quat_from_euler_x(-0.32), quat_from_euler_x(-0.38), quat_from_euler_x(-0.28)],
+        3: [quat_from_euler_x(0.95), quat_from_euler_x(1.10), quat_from_euler_x(0.85)],
+        5: [quat_from_euler_x(0.65), quat_from_euler_x(0.85), quat_from_euler_x(0.95)],
+        7: [quat_from_euler_x(0.65), quat_from_euler_x(-0.55), quat_from_euler_x(0.75)],
+        9: [quat_from_euler_x(-0.55), quat_from_euler_x(0.65), quat_from_euler_x(-0.60)],
+    })
+    # Alternating contact, loading, toe-off and recovery with counter-rotation.
+    def stride(angles, offset=0):
+        return [quat_from_euler_x(angles[(i+offset) % 8]) for i in range(9)]
 
-    # 7. Kick (right leg swing through)
+    for carrying in [False, True]:
+        thigh = [.56, .21, -.32, -.61, -.43, .12, .91, 1.02]
+        knee = [-.23, -.47, -.39, -.74, -1.32, -1.64, -1.26, -.76]
+        swing = [-.68, -.39, .12, .51, .67, .41, -.02, -.5]
+        tracks = {
+            1: [quat_from_euler_xyz(-.23, .19*math.cos(i*math.pi/4), .045*math.sin(i*math.pi/4)) for i in range(9)],
+            2: [quat_from_euler_xyz(.17,-.16*math.cos(i*math.pi/4),0) for i in range(9)],
+            7: stride(thigh), 8: stride(knee), 9: stride(thigh,4), 10: stride(knee,4),
+            3: stride(swing), 4: [quat_from_euler_x(1.36)]*9,
+            5: stride(swing,4), 6: [quat_from_euler_x(1.36)]*9,
+        }
+        if carrying:
+            tracks[5] = [quat_from_euler_xyz(.31,0,.045)]*9
+            tracks[6] = [quat_from_euler_xyz(1.93,.38,0)]*9
+        add_anim("Run_Carrier" if carrying else "Run", [i*.071 for i in range(9)], tracks)
+    # 10. QB_Throw
+    add_anim("QB_Throw", [0.0, 0.14, 0.30, 0.52], {
+        1: [quat_from_euler_xyz(0, 0.40, 0), quat_from_euler_xyz(-0.12, 0.65, 0), quat_from_euler_xyz(-0.30, -0.55, 0), quat_from_euler_xyz(-0.10, 0, 0)],
+        5: [quat_from_euler_x(0.9), quat_from_euler_x(2.55), quat_from_euler_x(1.62), quat_from_euler_x(0.25)],
+        6: [quat_from_euler_x(1.3), quat_from_euler_x(1.45), quat_from_euler_x(0.25), quat_from_euler_x(0.8)],
+    })
+    # 11. Catch
+    add_anim("Catch", [0.0, 0.18, 0.44], {
+        1: [quat_from_euler_x(-0.10), quat_from_euler_x(0.15), quat_from_euler_x(-0.20)],
+        3: [quat_from_euler_x(1.85), quat_from_euler_x(2.35), quat_from_euler_x(0.95)],
+        5: [quat_from_euler_x(1.85), quat_from_euler_x(2.35), quat_from_euler_x(0.95)],
+    })
+    # 12. OL_Block (Punching trench battle)
+    add_anim("OL_Block", [0.0, 0.25, 0.50], {
+        1: [quat_from_euler_x(-0.38), quat_from_euler_x(-0.44), quat_from_euler_x(-0.38)],
+        3: [quat_from_euler_x(1.10), quat_from_euler_x(1.45), quat_from_euler_x(1.10)],
+        5: [quat_from_euler_x(1.10), quat_from_euler_x(1.45), quat_from_euler_x(1.10)],
+        7: [quat_from_euler_x(0.50), quat_from_euler_x(0.56), quat_from_euler_x(0.50)],
+        8: [quat_from_euler_x(-0.68), quat_from_euler_x(-0.74), quat_from_euler_x(-0.68)],
+        9: [quat_from_euler_x(0.50), quat_from_euler_x(0.56), quat_from_euler_x(0.50)],
+        10: [quat_from_euler_x(-0.68), quat_from_euler_x(-0.74), quat_from_euler_x(-0.68)],
+    })
+    # 13. Tackle (Dive lunge)
+    add_anim("Tackle", [0.0, 0.18, 0.45], {
+        0: [quat_from_euler_x(0.0), quat_from_euler_x(-1.12), quat_from_euler_x(-1.32)],
+        3: [quat_from_euler_x(0.6), quat_from_euler_x(1.65), quat_from_euler_x(1.30)],
+        5: [quat_from_euler_x(0.6), quat_from_euler_x(1.65), quat_from_euler_x(1.30)],
+    })
+    # 14. Tackle_Fall (Carrier knocked to turf)
+    add_anim("Tackle_Fall", [0.0, 0.22, 0.50], {
+        0: [quat_from_euler_x(0.0), quat_from_euler_x(0.95), quat_from_euler_x(1.42)],
+        3: [quat_from_euler_x(0.5), quat_from_euler_x(1.2), quat_from_euler_x(0.8)],
+        5: [quat_from_euler_x(0.6), quat_from_euler_x(1.1), quat_from_euler_x(0.9)],
+    })
+    # 15. Kick
     add_anim("Kick", [0.0, 0.18, 0.36, 0.6], {
         9: [quat_from_euler_x(-0.55), quat_from_euler_x(1.35), quat_from_euler_x(1.55), quat_from_euler_x(0.1)],
         10: [quat_from_euler_x(-0.8), quat_from_euler_x(-0.1), quat_from_euler_x(0.0), quat_from_euler_x(-0.2)],
     })
 
     gltf = {
-        "asset": {"version": "2.0", "generator": "GridironClassic Rig Builder"},
+        "asset": {"version": "2.0", "generator": "GridironClassic Rig Builder v3"},
         "scene": 0,
         "scenes": [{"nodes": [root_node_idx]}],
         "nodes": nodes,
-        "meshes": [{"name": "PlayerRigMesh", "primitives": [prim0, prim1]}],
+        "meshes": [{"name": "PlayerRigMesh", "primitives": prims}],
         "skins": [{"inverseBindMatrices": ibm_acc, "joints": list(range(len(joints))), "skeleton": 0}],
         "materials": [
-            {"name": "JerseyPrimary", "pbrMetallicRoughness": {"baseColorFactor": [0.85, 0.12, 0.18, 1.0], "metallicFactor": 0.15, "roughnessFactor": 0.6}},
-            {"name": "GearSecondary", "pbrMetallicRoughness": {"baseColorFactor": [0.92, 0.92, 0.94, 1.0], "metallicFactor": 0.45, "roughnessFactor": 0.32}},
+            {"name": "JerseyPrimary",      "pbrMetallicRoughness": {"baseColorFactor": [0.85, 0.12, 0.18, 1.0], "metallicFactor": 0.12, "roughnessFactor": 0.58}},
+            {"name": "GearHelmetPants",    "pbrMetallicRoughness": {"baseColorFactor": [0.92, 0.92, 0.94, 1.0], "metallicFactor": 0.42, "roughnessFactor": 0.28}},
+            {"name": "SkinTone",           "pbrMetallicRoughness": {"baseColorFactor": [0.56, 0.36, 0.24, 1.0], "metallicFactor": 0.02, "roughnessFactor": 0.72}},
+            {"name": "FacemaskAndGloves",  "pbrMetallicRoughness": {"baseColorFactor": [0.78, 0.82, 0.88, 1.0], "metallicFactor": 0.65, "roughnessFactor": 0.32}},
+            {"name": "Pants", "pbrMetallicRoughness": {"baseColorFactor": [0.89,0.9,0.92,1], "roughnessFactor": .78}},
+            {"name": "VisorAndShoes", "pbrMetallicRoughness": {"baseColorFactor": [.015,.02,.027,1], "roughnessFactor": .32}},
         ],
         "animations": animations,
         "buffers": [{"byteLength": len(bin_data)}],
@@ -431,7 +535,7 @@ def build_rigged_player_glb():
     path = os.path.join(MODELS_DIR, "player_rigged.glb")
     with open(path, "wb") as f:
         f.write(make_glb(gltf, bin_data))
-    print(f"Built rigged 3D player: {path} ({os.path.getsize(path)} bytes, 11 bones, 7 animations)")
+    print(f"Built rigged 3D player v3: {path} ({os.path.getsize(path)} bytes, 6 materials, 15 animations)")
 
 
 def build_stadium_glb():
@@ -439,55 +543,42 @@ def build_stadium_glb():
     p1, n1, uv1, i1, j1, w1 = [], [], [], [], [], []
     p2, n2, uv2, i2, j2, w2 = [], [], [], [], [], []
 
-    # Material 0: Stadium Concrete / Bleacher Tiers
-    # Material 1: Bright NFL Yellow Goalposts
-    # Material 2: Glowing Stadium Floodlight Banks & Jumbotron
-
-    # East & West 3-Tier Stepped Stadium Bowls (Field spans x: -27..27, z: -60..60)
+    # Stepped lower bowl with open sidelines and separate fascia.
     for side in (-1, 1):
-        add_box(p0, n0, uv0, i0, j0, w0, side * 34.0, 3.0, 0.0, 8.0, 6.0, 134.0, 0)
-        add_box(p0, n0, uv0, i0, j0, w0, side * 42.0, 8.0, 0.0, 10.0, 10.0, 138.0, 0)
-        add_box(p0, n0, uv0, i0, j0, w0, side * 52.0, 14.5, 0.0, 12.0, 14.0, 142.0, 0)
-        add_box(p0, n0, uv0, i0, j0, w0, side * 29.0, 0.8, 0.0, 0.8, 1.6, 124.0, 0)
-        add_box(p0, n0, uv0, i0, j0, w0, side * 27.6, 0.4, 0.0, 0.9, 0.6, 18.0, 0)
+        for row in range(22):
+            height = 1.6 + row*.5
+            add_box(p0,n0,uv0,i0,j0,w0, side*(34+row*.84), height/2, 0, .86,height,132,0)
+            add_box(p0,n0,uv0,i0,j0,w0, 0,height/2,side*(66.4+row*.84), 68+row*1.68,height,.86,0)
+        for row in [0,11,21]:
+            height = 1.6 + row*.5
+            add_box(p2,n2,uv2,i2,j2,w2, side*(33.46+row*.84),height-.15,0,.16,.22,132,0)
+            add_box(p2,n2,uv2,i2,j2,w2, 0,height-.15,side*(65.86+row*.84),68+row*1.68,.22,.16,0)
 
-    # North & South Stepped Endzone Stands
-    for end_z in (-69.0, 69.0):
-        s_z = 1.0 if end_z > 0 else -1.0
-        add_box(p0, n0, uv0, i0, j0, w0, 0.0, 3.5, end_z, 86.0, 7.0, 10.0, 0)
-        add_box(p0, n0, uv0, i0, j0, w0, 0.0, 9.5, end_z + s_z * 9.0, 94.0, 12.0, 12.0, 0)
-
-    # North & South Y-Shaped Yellow NFL Field Goalposts (z = -60 and +60)
     for gz in (-60.0, 60.0):
         sign = 1.0 if gz > 0 else -1.0
-        add_box(p1, n1, uv1, i1, j1, w1, 0.0, 1.6, gz + sign * 1.2, 0.25, 3.2, 0.25, 0)   # Support gooseneck post
-        add_box(p1, n1, uv1, i1, j1, w1, 0.0, 3.1, gz + sign * 0.6, 0.22, 0.22, 1.4, 0)  # Horizontal neck
-        add_box(p1, n1, uv1, i1, j1, w1, 0.0, 3.1, gz, 6.16, 0.22, 0.22, 0)               # Crossbar (18.5 ft = ~6m)
-        add_box(p1, n1, uv1, i1, j1, w1, -3.08, 7.8, gz, 0.16, 9.4, 0.16, 0)              # Left upright
-        add_box(p1, n1, uv1, i1, j1, w1, 3.08, 7.8, gz, 0.16, 9.4, 0.16, 0)               # Right upright
+        add_box(p1, n1, uv1, i1, j1, w1, 0.0, 1.6, gz + sign * 1.2, 0.25, 3.2, 0.25, 0)
+        add_box(p1, n1, uv1, i1, j1, w1, 0.0, 3.1, gz + sign * 0.6, 0.22, 0.22, 1.4, 0)
+        add_box(p1, n1, uv1, i1, j1, w1, 0.0, 3.1, gz, 6.16, 0.22, 0.22, 0)
+        add_box(p1, n1, uv1, i1, j1, w1, -3.08, 7.8, gz, 0.16, 9.4, 0.16, 0)
+        add_box(p1, n1, uv1, i1, j1, w1, 3.08, 7.8, gz, 0.16, 9.4, 0.16, 0)
 
-    # 4 Stadium Light Towers + Jumbotron
-    for sx in (-46.0, 46.0):
+    for sx in (-54.0, 54.0):
         for sz in (-48.0, 48.0):
-            add_box(p0, n0, uv0, i0, j0, w0, sx, 24.0, sz, 1.6, 20.0, 1.6, 0)
+            add_box(p0, n0, uv0, i0, j0, w0, sx, 17.0, sz, 1.6, 34.0, 1.6, 0)
             add_box(p2, n2, uv2, i2, j2, w2, sx, 34.0, sz, 10.0, 3.6, 2.0, 0)
-    # North Jumbotron
     add_box(p0, n0, uv0, i0, j0, w0, 0.0, 21.0, -78.0, 34.0, 13.0, 2.0, 0)
     add_box(p2, n2, uv2, i2, j2, w2, 0.0, 21.0, -76.8, 30.0, 10.0, 0.4, 0)
 
     bin_data = bytearray()
-    buffer_views = []
-    accessors = []
+    buffer_views, accessors = [], []
 
     def push_vec3(arr, with_minmax=False):
         align4(bin_data)
         off = len(bin_data)
-        mn, mx = [1e9, 1e9, 1e9], [-1e9, -1e9, -1e9]
+        mn = [min(x[0] for x in arr), min(x[1] for x in arr), min(x[2] for x in arr)] if with_minmax else None
+        mx = [max(x[0] for x in arr), max(x[1] for x in arr), max(x[2] for x in arr)] if with_minmax else None
         for x, y, z in arr:
             bin_data.extend(struct.pack("<fff", x, y, z))
-            if with_minmax:
-                mn = [min(mn[0], x), min(mn[1], y), min(mn[2], z)]
-                mx = [max(mx[0], x), max(mx[1], y), max(mx[2], z)]
         bv = len(buffer_views)
         buffer_views.append({"buffer": 0, "byteOffset": off, "byteLength": len(bin_data) - off, "target": 34962})
         acc = {"bufferView": bv, "componentType": 5126, "count": len(arr), "type": "VEC3"}

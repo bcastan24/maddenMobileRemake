@@ -17,6 +17,8 @@ var _sfx_paths := {
 }
 
 func _ready() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
 	for k in _sfx_paths.keys():
 		var stream = load(_sfx_paths[k])
 		if stream:

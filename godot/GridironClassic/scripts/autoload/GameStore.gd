@@ -45,7 +45,7 @@ var _stamina_accum: float = 0.0
 
 func _ready() -> void:
 	_load_catalog()
-	if not _load_save():
+	if "--verify-shots" in OS.get_cmdline_user_args() or not _load_save():
 		_init_default_state()
 		_seed_marketplace_and_inbox()
 		save_game()
@@ -109,6 +109,7 @@ func _seed_marketplace_and_inbox() -> void:
 	refresh_auction_market()
 
 func save_game() -> void:
+	if "--verify-shots" in OS.get_cmdline_user_args(): return
 	var data := {
 		"profile": profile,
 		"player_instances": player_instances,

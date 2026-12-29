@@ -35,30 +35,49 @@ func _build_lineup_ui() -> void:
 	add_child(bg)
 
 	var tint := ColorRect.new()
-	tint.color = Color(0.04, 0.14, 0.08, 0.72)
+	tint.color = Color(0.025, 0.018, 0.03, 0.66)
 	tint.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(tint)
 
+	var safe := ThemeFactory.get_safe_margins(Vector2(1280, 720))
 	var root_v := VBoxContainer.new()
 	root_v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root_v.offset_left = safe["left"]; root_v.offset_right = -safe["right"]; root_v.offset_bottom = -safe["bottom"]
 	root_v.add_theme_constant_override("separation", 6)
 	add_child(root_v)
 
-	# Sub-nav bar
+	# Sub-nav bar (S07b dark steel strip with blue indicator + VIEW ITEMS / BEST LINEUP)
 	var nav_p := PanelContainer.new()
-	nav_p.add_theme_stylebox_override("panel", ThemeFactory.make_flat(ThemeFactory.C_SURFACE, ThemeFactory.C_BORDER, 1, 0))
+	nav_p.add_theme_stylebox_override("panel", ThemeFactory.make_flat(Color(0.06, 0.07, 0.09, 0.94), ThemeFactory.C_BORDER, 1, 0))
 	_subnav_row = HBoxContainer.new()
-	_subnav_row.add_theme_constant_override("separation", 8)
+	_subnav_row.add_theme_constant_override("separation", 10)
 	for u in ["offense", "defense", "special"]:
-		var b := ThemeFactory.make_button(u.to_upper(), "primary" if _unit == u else "metallic", 13)
-		b.pressed.connect(func(): _unit = u; _refresh_lineup())
+		var uname: String = str(u)
+		var act: bool = (_unit == uname)
+		var b := ThemeFactory.make_button(uname.capitalize(), "metallic", 19)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.custom_minimum_size.y = 54
+		b.add_theme_stylebox_override("normal", ThemeFactory.make_flat(Color("#211e23"), Color("#343034"), 1, 0))
+		b.add_theme_color_override("font_color", Color.WHITE if act else Color("#938f92"))
+		var indicator := ColorRect.new()
+		indicator.color = ThemeFactory.C_ACCENT_TEXT if act else Color("#858186")
+		indicator.set_anchors_preset(Control.PRESET_CENTER_LEFT)
+		indicator.offset_left = 24
+		indicator.offset_top = -4
+		indicator.size = Vector2(9, 9)
+		indicator.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(indicator)
+		b.pressed.connect(func(): _unit = uname; show_lineup())
 		_subnav_row.add_child(b)
-	var sp := Control.new(); sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL; _subnav_row.add_child(sp)
-	var best_b := ThemeFactory.make_button("BEST LINEUP", "success", 13)
-	best_b.pressed.connect(func(): GameStore.update_best_lineup(); _refresh_lineup())
-	var items_b := ThemeFactory.make_button("VIEW ITEMS", "metallic", 13)
+
+	var items_b := ThemeFactory.make_button("VIEW ITEMS", "metallic", 13, ThemeFactory.C_ACCENT_TEXT)
 	items_b.pressed.connect(func(): route_requested.emit("MY ITEMS"))
-	_subnav_row.add_child(best_b); _subnav_row.add_child(items_b)
+	var best_b := ThemeFactory.make_button("BEST LINEUP", "metallic", 13, ThemeFactory.C_SUCCESS_TEXT)
+	best_b.pressed.connect(func(): GameStore.update_best_lineup(); _refresh_lineup())
+	for action in [items_b, best_b]:
+		action.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		action.add_theme_font_size_override("font_size", 18)
+		_subnav_row.add_child(action)
 	nav_p.add_child(_subnav_row)
 	root_v.add_child(nav_p)
 
@@ -96,13 +115,13 @@ func _refresh_lineup() -> void:
 
 	if _unit == "offense":
 		# Exact S07b Staggered Offense Layout: Top Row = WR1 | OT-OG-C-OG-OT | WR2 ; Bottom Row = FLEX(WR/TE) | HB | raised QB | FLEX(HB/FB) | TE
-		_add_slot_row([["WR1", 12], ["OT1", 0], ["OG1", 0], ["C", 0], ["OG2", 0], ["OT2", 0], ["WR2", 12]], Vector2(96, 134))
-		_add_slot_row([["WR_TE_FLEX", 4], ["HB", 10], ["QB", -10], ["FB_FLEX", 10], ["TE", 4]], Vector2(96, 134))
+		_add_slot_row([["WR1", 46], ["OT1", 0], ["OG1", 0], ["C", 0], ["OG2", 0], ["OT2", 0], ["WR2", 46]], Vector2(122, 160))
+		_add_slot_row([["WR_TE_FLEX", 38], ["HB", 82], ["QB", -10], ["FB_FLEX", 82], ["TE", 38]], Vector2(122, 160))
 	elif _unit == "defense":
-		_add_slot_row([["CB1", 6], ["FS", 0], ["MLB1", -4], ["MLB_FLEX", -4], ["SS", 0], ["CB2", 6], ["NICKEL", 10], ["DIME", 10]], Vector2(86, 122))
-		_add_slot_row([["DE1", 0], ["DT1", 0], ["OLB1", 4], ["OLB2", 4], ["DT2", 0], ["DE2", 0]], Vector2(86, 122))
+		_add_slot_row([["CB1", 6], ["FS", 0], ["MLB1", -4], ["MLB_FLEX", -4], ["SS", 0], ["CB2", 6], ["NICKEL", 10], ["DIME", 10]], Vector2(112, 148))
+		_add_slot_row([["DE1", 0], ["DT1", 0], ["OLB1", 4], ["OLB2", 4], ["DT2", 0], ["DE2", 0]], Vector2(112, 148))
 	else:
-		_add_slot_row([["K", 0], ["P", 0], ["KR", 0], ["PR", 0]], Vector2(118, 164))
+		_add_slot_row([["K", 0], ["P", 0], ["KR", 0], ["PR", 0]], Vector2(132, 174))
 
 	var boosts: Array = GameStore.computed_ovr.get("boosts", [])
 	if boosts.is_empty():
@@ -115,21 +134,35 @@ func _refresh_lineup() -> void:
 func _add_slot_row(specs: Array, c_size: Vector2) -> void:
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 10)
+	row.add_theme_constant_override("separation", 14)
+	var spread := specs.size() == 5
 	for sp_item in specs:
 		var slot_k: String = sp_item[0]
 		var y_off: int = int(sp_item[1])
 		var v := VBoxContainer.new()
+		if spread and not row.get_children().is_empty():
+			var gap := Control.new()
+			gap.custom_minimum_size.x = 65 if slot_k in ["HB","TE"] else 0
+			row.add_child(gap)
 		v.alignment = BoxContainer.ALIGNMENT_CENTER
 		v.add_theme_constant_override("separation", 2)
 		var inst := GameStore.get_instance(GameStore.lineup_slots.get(slot_k, ""))
 		if not inst.is_empty():
 			var tpl: Dictionary = GameStore.player_by_id.get(inst["templateId"], {})
 			var eff: int = int(GameStore.computed_ovr.get("eff", {}).get(slot_k, tpl.get("baseOvr", 60)))
-			var top_tag := "FLEX" if slot_k in ["WR_TE_FLEX", "FB_FLEX", "MLB_FLEX"] else ""
-			var card := ThemeFactory.make_player_card(tpl, eff, false, c_size, top_tag)
+			var is_flex := slot_k in ["WR_TE_FLEX", "FB_FLEX", "MLB_FLEX"]
+			var card := ThemeFactory.make_player_card(tpl, eff, false, c_size)
 			var wrap := Control.new()
-			wrap.custom_minimum_size = c_size
+			wrap.custom_minimum_size = Vector2(c_size.x, c_size.y + (88 if spread else 46))
+			if is_flex:
+				var ftab := PanelContainer.new()
+				ftab.add_theme_stylebox_override("panel", ThemeFactory.make_flat(Color(0.08, 0.09, 0.11, 0.96), ThemeFactory.C_BORDER_INPUT, 1, 2))
+				ftab.position = Vector2(0, y_off - 24)
+				ftab.size = Vector2(c_size.x, 24)
+				var fl := ThemeFactory.make_label("FLEX", 14, Color.WHITE, false, true)
+				fl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+				ftab.add_child(fl)
+				wrap.add_child(ftab)
 			card.position.y = y_off
 			wrap.add_child(card)
 			var hit := Button.new(); hit.flat = true; hit.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)

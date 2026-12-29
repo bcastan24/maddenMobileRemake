@@ -85,6 +85,30 @@ func make_9patch(tex_path: String, margin: int = 8) -> StyleBoxTexture:
 	sb.content_margin_bottom = 6
 	return sb
 
+func get_safe_margins(viewport_size: Vector2) -> Dictionary:
+	var safe := DisplayServer.get_display_safe_area()
+	var scr := Vector2(DisplayServer.screen_get_size())
+	var left := 0.0
+	var right := 0.0
+	var top := 0.0
+	var bottom := 0.0
+	if scr.x > 0.0 and scr.y > 0.0 and safe.size.x > 0:
+		var sx := viewport_size.x / scr.x
+		var sy := viewport_size.y / scr.y
+		left = float(safe.position.x) * sx
+		top = float(safe.position.y) * sy
+		right = maxf(0.0, (scr.x - float(safe.end.x)) * sx)
+		bottom = maxf(0.0, (scr.y - float(safe.end.y)) * sy)
+	if OS.has_feature("ios") or OS.has_feature("android"):
+		left = maxf(left, 44.0)
+		right = maxf(right, 44.0)
+		top = maxf(top, 4.0)
+		bottom = maxf(bottom, 16.0)
+	else:
+		left = maxf(left, 8.0)
+		right = maxf(right, 8.0)
+	return {"left": left, "right": right, "top": top, "bottom": bottom}
+
 func make_flat(bg: Color, border: Color = C_BORDER, border_w: int = 1, radius: int = 3) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = bg
@@ -159,9 +183,7 @@ func make_label(text_str: String, size: int = 14, col: Color = C_TEXT, use_displ
 		lbl.add_theme_constant_override("shadow_offset_y", 2)
 	return lbl
 
-## Authentic MM15/MM16 Clean Metallic Card (matches S07b & S12 proportions):
-## Thin crisp 2px metallic outer frame, subtle diagonal sheen + translucent team logo watermark,
-## full-bleed athlete photo cutout, clean top-right OVR + POS, dark nameplate with tier pips + bottom bar.
+# Shared portrait frame and tier foil for lineup, pack and auction cards.
 func make_player_card(tpl: Dictionary, override_ovr: int = -1, show_high: bool = false, card_size: Vector2 = Vector2(106, 148), top_tag: String = "") -> Control:
 	var tier: String = tpl.get("tier", "bronze")
 	var t_col: Color = TIER_COLORS.get(tier, C_MUTED)
@@ -171,43 +193,23 @@ func make_player_card(tpl: Dictionary, override_ovr: int = -1, show_high: bool =
 	root.size = card_size
 	root.clip_contents = true
 
-	# Outer thin metallic border + interior studio spotlight gradient
-	var card_bg := Panel.new()
-	card_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var bg_sb := StyleBoxFlat.new()
-	bg_sb.bg_color = Color(0.11, 0.13, 0.16, 1.0)
-	bg_sb.border_color = t_col.lightened(0.18) if tier != "bronze" else Color("#78716C")
-	bg_sb.set_border_width_all(2)
-	bg_sb.set_corner_radius_all(2)
-	card_bg.add_theme_stylebox_override("panel", bg_sb)
-	card_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(card_bg)
+	var backdrop := ColorRect.new()
+	backdrop.color = Color("#38383b").lerp(t_col, 0.24)
+	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(backdrop)
 
-	# Subtle Tier/Program Arena Glow Canvas (draws bright diagonal spotlight sheen inside card)
-	var sheen := _MMCardBackdropDraw.new()
-	sheen.tier_col = t_col
-	sheen.is_master = (tier in ["elite", "master"])
-	sheen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	sheen.offset_left = 2; sheen.offset_right = -2; sheen.offset_top = 2; sheen.offset_bottom = -2
-	sheen.clip_contents = true
-	sheen.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(sheen)
-
-	# Translucent NFL Team Logo Watermark behind Athlete
-	var abbr: String = tpl.get("teamAbbr", "KC")
-	var t_tex := get_tex("res://assets/teams/%s.png" % abbr)
-	if t_tex:
-		var t_wm := TextureRect.new()
-		t_wm.texture = t_tex
-		t_wm.modulate = Color(1, 1, 1, 0.24)
-		t_wm.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		t_wm.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		t_wm.position = Vector2(card_size.x * 0.08, card_size.y * 0.14)
-		t_wm.size = Vector2(card_size.x * 0.56, card_size.x * 0.56)
-		t_wm.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		root.add_child(t_wm)
-
-	# Full-Card Athlete Cutout Portrait (fills 88% width cleanly up to nameplate!)
+	# Crop the stadium behind transparent portraits. Leave the face and jersey untinted.
+	var crowd := TextureRect.new()
+	crowd.texture = get_tex("res://assets/ui/stadium_backdrop_bg.png")
+	crowd.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	crowd.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	crowd.position = Vector2(-card_size.x * (0.15 + float(abs(str(tpl.get("id", "")).hash()) % 6) * .19), -card_size.y * .32)
+	crowd.size = Vector2(card_size.x * 2.35, card_size.y * 1.34)
+	var club: Dictionary = GameStore.team_by_abbr.get(tpl.get("teamAbbr", ""), {})
+	crowd.modulate = Color(club.get("primaryHex", "#555555")).lerp(Color.WHITE, .58) * 1.28
+	crowd.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(crowd)
 	var ptex := get_tex("res://assets/players/%s.png" % tpl.get("id", ""))
 	if ptex:
 		var p_img := TextureRect.new()
@@ -215,98 +217,97 @@ func make_player_card(tpl: Dictionary, override_ovr: int = -1, show_high: bool =
 		p_img.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		p_img.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 		p_img.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		p_img.offset_left = 4; p_img.offset_right = -4
-		p_img.offset_top = card_size.y * 0.10
-		p_img.offset_bottom = -card_size.y * 0.22
+		p_img.offset_left = 2; p_img.offset_right = -2
+		p_img.offset_top = 2
+		p_img.offset_bottom = -card_size.y * 0.24
 		p_img.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		root.add_child(p_img)
 
-	# Small Sharp Team Badge Top-Left (shown on ALL cards including FLEX)
-	if t_tex:
-		var t_mini := TextureRect.new()
-		t_mini.texture = t_tex
-		t_mini.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		t_mini.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		t_mini.position = Vector2(5, 5)
-		t_mini.size = Vector2(card_size.x * 0.21, card_size.x * 0.21)
-		t_mini.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		root.add_child(t_mini)
+	var foil := GradientTexture2D.new()
+	foil.width = 128
+	foil.height = 32
+	foil.fill_from = Vector2(0.04, 0.0)
+	foil.fill_to = Vector2(0.96, 0.46)
+	foil.gradient = Gradient.new()
+	foil.gradient.offsets = PackedFloat32Array([0.0, 0.28, 0.52, 0.79, 1.0])
+	var ink := Color("#070606")
+	foil.gradient.colors = PackedColorArray([ink, t_col.darkened(0.38), ink, t_col.darkened(0.39), ink])
+	var plate := TextureRect.new()
+	plate.texture = foil
+	plate.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	plate.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	plate.offset_top = -card_size.y * 0.26
+	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(plate)
 
-	# Optional "FLEX" Black Header Tab (top-center between Team Crest & OVR)
+	var card_border := Panel.new()
+	card_border.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var bg_sb := StyleBoxFlat.new()
+	bg_sb.draw_center = false
+	bg_sb.border_color = Color("#252429")
+	bg_sb.set_border_width_all(2)
+	bg_sb.set_corner_radius_all(2)
+	card_border.add_theme_stylebox_override("panel", bg_sb)
+	card_border.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(card_border)
+
 	if not top_tag.is_empty():
-		var ftab := ColorRect.new()
-		ftab.color = Color(0.05, 0.06, 0.08, 0.94)
-		ftab.position = Vector2(card_size.x * 0.30, 3)
-		ftab.size = Vector2(card_size.x * 0.38, 15)
-		ftab.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var flbl := make_label(top_tag, 9, Color.WHITE, false, false)
-		flbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		flbl.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		ftab.add_child(flbl)
-		root.add_child(ftab)
+		var tag := make_label(top_tag, 10, Color.WHITE, true, true)
+		tag.position = Vector2(4, 2)
+		root.add_child(tag)
 
-	# Clean Top-Right OVR + Position with crisp black outline
 	var ovr_val: int = override_ovr if override_ovr > 0 else int(tpl.get("baseOvr", 60))
 	var top_right := VBoxContainer.new()
-	top_right.add_theme_constant_override("separation", -5)
-	top_right.position = Vector2(card_size.x * 0.56, 2)
-	top_right.size = Vector2(card_size.x * 0.39, 44)
+	top_right.add_theme_constant_override("separation", -6)
+	top_right.position = Vector2(card_size.x * 0.54, 1)
+	top_right.size = Vector2(card_size.x * 0.42, 48)
 	top_right.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var ovr_lbl := make_label(str(ovr_val), maxi(18, int(card_size.x * 0.24)), Color.WHITE, true, true)
-	ovr_lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.95))
-	ovr_lbl.add_theme_constant_override("outline_size", 4)
+	var ovr_lbl := make_label(str(ovr_val), maxi(20, int(card_size.x * 0.19)), Color.WHITE, true, true)
+	ovr_lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.92))
+	ovr_lbl.add_theme_constant_override("outline_size", 3)
 	ovr_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	var pos_lbl := make_label(str(tpl.get("position", "QB")).to_upper(), maxi(10, int(card_size.x * 0.115)), Color.WHITE, false, true)
-	pos_lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.95))
+	var pos_lbl := make_label(str(tpl.get("position", "QB")).to_upper(), maxi(10, int(card_size.x * 0.134)), Color.WHITE, true, true)
+	pos_lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.92))
 	pos_lbl.add_theme_constant_override("outline_size", 3)
 	pos_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	top_right.add_child(ovr_lbl)
 	top_right.add_child(pos_lbl)
 	root.add_child(top_right)
 
-	# Bottom Two-Tone MM16 Nameplate + 4 Corner Pips + 4px Tier Color Bar
-	var np_h := card_size.y * 0.26
-	var plate := ColorRect.new()
-	plate.color = Color(0.05, 0.06, 0.08, 0.90)
-	plate.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	plate.offset_left = 2; plate.offset_right = -2
-	plate.offset_top = -np_h; plate.offset_bottom = -5
-	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(plate)
-
+	var np_h := card_size.y * 0.24
 	var np_row := HBoxContainer.new()
-	np_row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	np_row.offset_left = 6; np_row.offset_right = -5; np_row.offset_top = 1; np_row.offset_bottom = -1
+	np_row.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	np_row.offset_left = 6; np_row.offset_right = -5
+	np_row.offset_top = -np_h - 2; np_row.offset_bottom = -6
 	np_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	plate.add_child(np_row)
+	root.add_child(np_row)
 
 	var name_v := VBoxContainer.new()
 	name_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	name_v.alignment = BoxContainer.ALIGNMENT_END
 	name_v.add_theme_constant_override("separation", -4)
 	name_v.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var fn_lbl := make_label(str(tpl.get("firstName", "")).to_upper(), maxi(8, int(card_size.x * 0.09)), t_col.lightened(0.15), false, true)
+	var fn_lbl := make_label(str(tpl.get("firstName", "")).to_upper(), maxi(8, int(card_size.x * 0.114)), t_col.lightened(0.15), true, true)
 	fn_lbl.clip_text = true
-	var ln_lbl := make_label(str(tpl.get("lastName", "")).to_upper(), maxi(10, int(card_size.x * 0.125)), Color.WHITE, false, true)
+	var ln_lbl := make_label(str(tpl.get("lastName", "")).to_upper(), maxi(10, int(card_size.x * 0.142)), Color.WHITE, true, true)
 	ln_lbl.clip_text = true
 	name_v.add_child(fn_lbl)
 	name_v.add_child(ln_lbl)
 	np_row.add_child(name_v)
 
-	# 4 Vertical Tier Pips on bottom right edge (S07b exact detail!)
 	var pip_v := VBoxContainer.new()
-	pip_v.alignment = BoxContainer.ALIGNMENT_CENTER
+	pip_v.alignment = BoxContainer.ALIGNMENT_END
 	pip_v.add_theme_constant_override("separation", 2)
 	pip_v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var lit_pips: int = TIER_PIPS.get(tier, 1)
-	for pi in range(4):
+	for pi in range(lit_pips):
 		var sq := ColorRect.new()
-		sq.custom_minimum_size = Vector2(3.5, 3.5)
-		sq.color = t_col if pi >= (4 - lit_pips) else Color(0.28, 0.30, 0.35, 0.8)
+		sq.custom_minimum_size = Vector2.ONE * maxf(4, card_size.x * .042)
+		sq.color = t_col.lightened(0.15)
 		sq.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		pip_v.add_child(sq)
 	np_row.add_child(pip_v)
 
-	# Glowing Bottom Tier Accent Bar (4px)
 	var foot_bar := ColorRect.new()
 	foot_bar.color = t_col
 	foot_bar.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
@@ -315,25 +316,51 @@ func make_player_card(tpl: Dictionary, override_ovr: int = -1, show_high: bool =
 	foot_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(foot_bar)
 
-	# S12 Green HIGH Upgrade Triangle Callout Badge
 	if show_high:
 		var hi := PanelContainer.new()
-		hi.add_theme_stylebox_override("panel", make_flat(C_TURF, C_SUCCESS_TEXT, 1, 2))
-		hi.position = Vector2(card_size.x - 42, card_size.y - np_h - 24)
+		var badge_size := card_size.x * .27
+		hi.add_theme_stylebox_override("panel", make_flat(Color("#121713"), Color("#58645c"), 2, 0))
+		var high := make_label("HIGH", maxi(10, int(card_size.x*.107)), C_SUCCESS_TEXT, true)
+		high.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		high.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 		hi.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		hi.add_child(make_label("^ HIGH", 9, C_SUCCESS_TEXT))
+		hi.add_child(high)
+		hi.size = Vector2.ONE * badge_size
+		hi.position = Vector2(card_size.x - hi.size.x - 2, card_size.y * .714 - hi.size.y * .5)
+		for j in 2:
+			var chevron := Line2D.new()
+			var mid := hi.size.x * .5
+			var y := hi.size.y * (.12 + j*.14)
+			chevron.points = PackedVector2Array([Vector2(mid*.59,y+mid*.29),Vector2(mid,y),Vector2(mid*1.41,y+mid*.29)])
+			chevron.default_color = C_SUCCESS_TEXT
+			chevron.width = 2.0
+			hi.add_child(chevron)
 		root.add_child(hi)
 
 	return root
 
-class _MMCardBackdropDraw extends Control:
-	var tier_col: Color = Color.GOLD
-	var is_master: bool = false
-	func _draw() -> void:
-		var w := size.x; var h := size.y
-		draw_rect(Rect2(0, 0, w, h), Color(0.11, 0.13, 0.16, 1.0))
-		# Diagonal metallic stadium sheen
-		var poly := PackedVector2Array([Vector2(0, h * 0.55), Vector2(w, h * 0.12), Vector2(w, h * 0.36), Vector2(0, h * 0.78)])
-		draw_colored_polygon(poly, Color(tier_col.r, tier_col.g, tier_col.b, 0.22 if is_master else 0.14))
-		var top_glow := Color(tier_col.r, tier_col.g, tier_col.b, 0.28)
-		draw_circle(Vector2(w * 0.5, h * 0.18), w * 0.48, top_glow)
+func add_stadium(parent: Control) -> void:
+	var bg := TextureRect.new()
+	bg.texture = get_tex("res://assets/ui/stadium_backdrop_bg.png")
+	bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	bg.modulate = Color(.28,.26,.27)
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	parent.add_child(bg)
+
+func section_tab(title: String, selected: bool) -> Button:
+	var tab := make_button(title, "metallic", 18)
+	tab.custom_minimum_size.y = 55
+	tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tab.add_theme_stylebox_override("normal",make_flat(Color("#201c22"), Color("#373238"), 1, 0))
+	tab.add_theme_color_override("font_color",Color.WHITE if selected else Color("#a09b9e"))
+	var pip := ColorRect.new()
+	pip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pip.color = C_ACCENT_TEXT if selected else Color("#878487")
+	pip.set_anchors_preset(Control.PRESET_CENTER_LEFT)
+	pip.offset_left = 14
+	pip.offset_top = -4
+	pip.size = Vector2(8,8)
+	tab.add_child(pip)
+	return tab

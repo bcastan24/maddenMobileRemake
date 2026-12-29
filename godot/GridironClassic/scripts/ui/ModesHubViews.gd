@@ -5,6 +5,7 @@ signal route_requested(route_name: String)
 
 var _show_events_carousel: bool = true
 var _selected_event_id: String = "ev_daily_warmup"
+var _match_popup: Control
 var _league_sub: String = "Hub"
 
 func show_screen(route_name: String) -> void:
@@ -26,6 +27,7 @@ func _build_live_events() -> void:
 	bg.texture = ThemeFactory.get_tex("res://assets/ui/map_usa_events.png")
 	bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	bg.modulate = Color("#ab8480")
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
 
@@ -40,20 +42,25 @@ func _build_live_events() -> void:
 	for ev in visible_evs:
 		var done: bool = (ev["id"] in GameStore.completed_event_ids)
 		var locked := int(GameStore.profile["level"]) < int(ev["minLevel"])
-		var btn := ThemeFactory.make_button(("🔒 " if locked else ("✓ " if done else "🏈 ")) + ev["programName"], "metallic" if locked else ("success" if done else "primary"), 11, ThemeFactory.C_MODE_EVENTS)
-		btn.custom_minimum_size = Vector2(126, 30)
+		var btn := ThemeFactory.make_button(("LOCKED  " if locked else ("DONE  " if done else "")) + ev["programName"], "metallic", 13)
+		btn.icon = ThemeFactory.get_tex("res://assets/teams/%s.png" % ev["cpuTeamAbbr"])
+		btn.expand_icon = true
+		btn.add_theme_constant_override("icon_max_width", 36)
+		btn.add_theme_stylebox_override("normal", ThemeFactory.make_flat(Color("#19171b"), ThemeFactory.C_MODE_EVENTS if ev["id"] == _selected_event_id else ThemeFactory.C_BORDER, 2, 1))
+		btn.custom_minimum_size = Vector2(176, 48)
 		btn.anchor_left = float(ev["mapX"]) / 100.0
 		btn.anchor_right = float(ev["mapX"]) / 100.0
-		btn.anchor_top = float(ev["mapY"]) / 100.0 * 0.56
-		btn.anchor_bottom = float(ev["mapY"]) / 100.0 * 0.56
-		btn.offset_left = -63; btn.offset_right = 63; btn.offset_top = -15; btn.offset_bottom = 15
-		btn.pressed.connect(func(): _selected_event_id = ev["id"]; _show_events_carousel = true; _build_live_events())
+		btn.anchor_top = float(ev["mapY"]) / 100.0 * (0.42 if _show_events_carousel else 1.0)
+		btn.anchor_bottom = float(ev["mapY"]) / 100.0 * (0.42 if _show_events_carousel else 1.0)
+		btn.offset_left = -88; btn.offset_right = 88; btn.offset_top = -24; btn.offset_bottom = 24
+		btn.pressed.connect(func(): _selected_event_id = ev["id"]; _show_events_carousel = true; show_screen("LIVE EVENTS"))
 		pin_layer.add_child(btn)
 
-	# Bottom Carousel Toggle + Horizontal Cards
+	# Bottom Carousel Toggle + Horizontal Cards (Safe-Area inset for iPhone notches/home bar)
+	var safe := ThemeFactory.get_safe_margins(Vector2(1280, 720))
 	var v := VBoxContainer.new()
 	v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	v.offset_left = 14; v.offset_right = -14; v.offset_top = 10; v.offset_bottom = -10
+	v.offset_left = safe["left"] + 6; v.offset_right = -safe["right"] - 6; v.offset_top = 10; v.offset_bottom = -safe["bottom"] - 6
 	add_child(v)
 
 	var top_r := HBoxContainer.new()
@@ -62,36 +69,56 @@ func _build_live_events() -> void:
 	top_r.add_child(pill)
 	var sp := Control.new(); sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL; top_r.add_child(sp)
 	var tog := ThemeFactory.make_button("HIDE CARDS" if _show_events_carousel else "SHOW CARDS", "metallic", 12, ThemeFactory.C_MODE_EVENTS)
-	tog.pressed.connect(func(): _show_events_carousel = not _show_events_carousel; _build_live_events())
+	tog.pressed.connect(func(): _show_events_carousel = not _show_events_carousel; show_screen("LIVE EVENTS"))
 	top_r.add_child(tog)
 	v.add_child(top_r)
 
 	var sp2 := Control.new(); sp2.size_flags_vertical = Control.SIZE_EXPAND_FILL; sp2.mouse_filter = Control.MOUSE_FILTER_IGNORE; v.add_child(sp2)
 
 	if _show_events_carousel:
-		var sc := ScrollContainer.new(); sc.custom_minimum_size = Vector2(0, 174)
+		var sc := ScrollContainer.new(); sc.custom_minimum_size = Vector2(0, 446)
 		var row := HBoxContainer.new(); row.add_theme_constant_override("separation", 12)
 		sc.add_child(row); v.add_child(sc)
 		for ev in visible_evs:
 			var is_done: bool = (ev["id"] in GameStore.completed_event_ids)
 			var is_locked := int(GameStore.profile["level"]) < int(ev["minLevel"])
 			var is_sel: bool = (ev["id"] == _selected_event_id)
-			var card := PanelContainer.new(); card.custom_minimum_size = Vector2(276, 160)
-			card.add_theme_stylebox_override("panel", ThemeFactory.make_flat(Color(0.08, 0.1, 0.13, 0.94), ThemeFactory.C_MODE_EVENTS if is_sel else ThemeFactory.C_BORDER, 2 if is_sel else 1, 3))
+			var card := PanelContainer.new(); card.custom_minimum_size = Vector2(374, 410 if is_sel else 360)
+			card.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			card.add_theme_stylebox_override("panel", ThemeFactory.make_flat(Color("#0c0b0f"), ThemeFactory.C_MODE_EVENTS if is_sel else ThemeFactory.C_BORDER, 2 if is_sel else 1, 3))
 			var cv := VBoxContainer.new(); cv.add_theme_constant_override("separation", 5)
 
+			var art := PanelContainer.new()
+			var picture := StyleBoxTexture.new()
+			picture.texture = ThemeFactory.get_tex("res://assets/ui/stadium_backdrop_bg.png")
+			art.add_theme_stylebox_override("panel",picture)
+			art.custom_minimum_size.y = 172 if is_sel else 126
+			var duel := HBoxContainer.new()
+			duel.alignment = BoxContainer.ALIGNMENT_CENTER
+			duel.add_theme_constant_override("separation",14)
+			for team in [GameStore.profile["favoriteTeam"],ev["cpuTeamAbbr"]]:
+				if duel.get_child_count(): duel.add_child(ThemeFactory.make_label("VS",39,Color.WHITE,true,true))
+				var logo := TextureRect.new()
+				logo.texture = ThemeFactory.get_tex("res://assets/teams/%s.png" % team)
+				logo.custom_minimum_size = Vector2(130,112)
+				logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+				logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+				duel.add_child(logo)
+			art.add_child(duel)
+			cv.add_child(art)
 			var hr := HBoxContainer.new(); hr.add_theme_constant_override("separation", 8)
 			var crest := TextureRect.new(); crest.texture = ThemeFactory.get_tex("res://assets/teams/%s.png" % ev["cpuTeamAbbr"])
-			crest.custom_minimum_size = Vector2(28, 28); crest.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; crest.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			crest.custom_minimum_size = Vector2(48, 48); crest.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; crest.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 			hr.add_child(crest)
 			var tv := VBoxContainer.new(); tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			tv.add_child(ThemeFactory.make_label(ev["title"].to_upper(), 14, Color.WHITE, true))
+			tv.add_child(ThemeFactory.make_label(ev["title"].to_upper(), 21, Color.WHITE, true))
 			tv.add_child(ThemeFactory.make_label("%s · %dM LEFT" % [ev["programName"].to_upper(), int(ev["expiresMinutes"])], 10, ThemeFactory.C_MODE_EVENTS))
 			hr.add_child(tv)
 			if is_done: hr.add_child(ThemeFactory.make_label("✓", 16, ThemeFactory.C_SUCCESS_TEXT))
 			cv.add_child(hr)
 
-			var dl := ThemeFactory.make_label(ev["description"], 11, ThemeFactory.C_MUTED); dl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; dl.custom_minimum_size = Vector2(0, 38)
+			var dl := ThemeFactory.make_label(ev["description"], 15, ThemeFactory.C_MUTED); dl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; dl.custom_minimum_size = Vector2(0, 64)
+			dl.size_flags_vertical = Control.SIZE_EXPAND_FILL
 			cv.add_child(dl)
 
 			var br := HBoxContainer.new()
@@ -104,7 +131,9 @@ func _build_live_events() -> void:
 				if GameStore.spend_stamina(cost):
 					launch_gameplay.emit({"kind": "liveEvent", "event": ev})
 			)
+			pb.custom_minimum_size = Vector2(136, 42)
 			br.add_child(pb); cv.add_child(br); card.add_child(cv); row.add_child(card)
+			if is_sel: sc.call_deferred("ensure_control_visible", card)
 
 # --- S16 / S16b HEAD TO HEAD MAP + MATCHUP POPUP ---
 func _build_h2h() -> void:
@@ -112,10 +141,23 @@ func _build_h2h() -> void:
 	bg.texture = ThemeFactory.get_tex("res://assets/ui/map_usa_h2h.png")
 	bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	var map_mat := ShaderMaterial.new()
+	map_mat.shader = Shader.new()
+	map_mat.shader.code = """
+		shader_type canvas_item;
+		void fragment() {
+			vec3 c = texture(TEXTURE,UV).rgb;
+			float light = c.r*.34 + c.g*.44;
+			COLOR = vec4(mix(vec3(light),c,smoothstep(.52,.92,c.r)),1.);
+		}
+	"""
+	bg.material = map_mat
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
 
-	var popup_holder := Control.new(); popup_holder.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); popup_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE; add_child(popup_holder)
+	_match_popup = Control.new()
+	_match_popup.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_match_popup.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	var hbox := HBoxContainer.new()
 	hbox.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -134,7 +176,7 @@ func _build_h2h() -> void:
 	var mv := VBoxContainer.new(); mv.size_flags_horizontal = Control.SIZE_EXPAND_FILL; mv.add_theme_constant_override("separation", 6)
 	for m in GameStore.h2h_matches:
 		var mb := ThemeFactory.make_button("%s (%d-%d) D%d/6" % [m["opponentName"], int(m["userScore"]), int(m["oppScore"]), mini(6, int(m["drive"]))], "metallic", 12)
-		mb.pressed.connect(func(): _show_h2h_popup(popup_holder, m))
+		mb.pressed.connect(func(): _show_h2h_popup(_match_popup, m))
 		mv.add_child(mb)
 	sc.add_child(mv); lv.add_child(sc); hbox.add_child(lv)
 
@@ -149,7 +191,7 @@ func _build_h2h() -> void:
 		var picks := [["Patriots99","NE",84],["Legion12","SEA",86],["BayBoss","SF",81],["KansasKing","KC",88]]
 		var pk = picks[randi() % picks.size()]
 		var m := GameStore.start_h2h_match(pk[0], pk[1], pk[2])
-		_show_h2h_popup(popup_holder, m)
+		_show_h2h_popup(_match_popup, m)
 	)
 	var fb := ThemeFactory.make_button("FRIENDS", "metallic", 12); fb.custom_minimum_size = Vector2(96, 48)
 	fb.pressed.connect(func(): GameStore.toast_emitted.emit("H2H Rivals", "Division rivals synced locally offline.", false))
@@ -158,34 +200,77 @@ func _build_h2h() -> void:
 	rail.add_child(sb); rail.add_child(rb); rail.add_child(fb); rail.add_child(lb)
 	hbox.add_child(rail)
 
+	# Local rivals remain available before the first drive is created.
+	for rival in [["SEA","Legion12",86,0.28,0.21],["NE","Patriots99",84,0.78,0.31],["SF","BayBoss",81,0.24,0.58],["KC","KansasKing",88,0.54,0.51]]:
+		var pin := ThemeFactory.make_button("%s   %d OVR" % [rival[1], rival[2]], "metallic", 13, ThemeFactory.C_MODE_H2H)
+		pin.icon = ThemeFactory.get_tex("res://assets/teams/%s.png" % rival[0])
+		pin.expand_icon = true
+		pin.add_theme_constant_override("icon_max_width", 40)
+		pin.anchor_left = rival[3]
+		pin.anchor_top = rival[4]
+		pin.anchor_right = rival[3]
+		pin.anchor_bottom = rival[4]
+		pin.offset_left = -92
+		pin.offset_right = 92
+		pin.offset_top = -25
+		pin.offset_bottom = 25
+		pin.pressed.connect(func():
+			for existing in GameStore.h2h_matches:
+				if existing["opponentName"] == rival[1] and existing["status"] == "active":
+					_show_h2h_popup(_match_popup, existing)
+					return
+			var match_data := GameStore.start_h2h_match(rival[1], rival[0], rival[2])
+			_show_h2h_popup(_match_popup, match_data)
+		)
+		add_child(pin)
+	add_child(_match_popup)
+
 func _show_h2h_popup(holder: Control, m: Dictionary) -> void:
 	for c in holder.get_children(): c.queue_free()
 	var card := PanelContainer.new()
 	card.set_anchors_preset(Control.PRESET_CENTER)
-	card.offset_left = -265; card.offset_right = 265; card.offset_top = -125; card.offset_bottom = 125
-	card.add_theme_stylebox_override("panel", ThemeFactory.make_9patch("res://assets/ui/chrome_modal_light.png", 10))
-	var v := VBoxContainer.new(); v.add_theme_constant_override("separation", 10)
+	card.offset_left = -371; card.offset_right = 371; card.offset_top = -169; card.offset_bottom = 169
+	card.add_theme_stylebox_override("panel", ThemeFactory.make_flat(Color("#0d0a10"),Color("#dfdae0"),6,0))
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 14)
 	var hdr := HBoxContainer.new()
-	hdr.add_child(ThemeFactory.make_label("HEAD-TO-HEAD MATCHUP", 19, ThemeFactory.C_ON_MODAL, true))
+	hdr.add_child(ThemeFactory.make_label("%s    ·    %s    ·    %d OVR" % [m["opponentName"],m["teamAbbr"],m["ovr"]],26,Color.WHITE,true))
 	var sp := Control.new(); sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL; hdr.add_child(sp)
-	var xb := ThemeFactory.make_button("X", "danger", 12); xb.pressed.connect(func(): for c in holder.get_children(): c.queue_free())
+	var xb := ThemeFactory.make_button("X", "light", 16)
+	xb.pressed.connect(func(): card.queue_free())
 	hdr.add_child(xb); v.add_child(hdr)
-
-	var mid := HBoxContainer.new(); mid.alignment = BoxContainer.ALIGNMENT_CENTER; mid.add_theme_constant_override("separation", 18)
-	var uh := TextureRect.new(); uh.texture = ThemeFactory.get_tex("res://assets/teams/helmet_%s.png" % GameStore.profile["favoriteTeam"])
-	uh.custom_minimum_size = Vector2(72, 72); uh.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; uh.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	var oh := TextureRect.new(); oh.texture = ThemeFactory.get_tex("res://assets/teams/helmet_%s.png" % m["teamAbbr"])
-	oh.custom_minimum_size = Vector2(72, 72); oh.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; oh.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED; oh.flip_h = true
-	mid.add_child(uh)
-	mid.add_child(ThemeFactory.make_label("%d - %d" % [int(m["userScore"]), int(m["oppScore"])], 28, ThemeFactory.C_ON_MODAL, true))
-	mid.add_child(oh)
+	var mid := HBoxContainer.new()
+	mid.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var duel := PanelContainer.new()
+	var turf := StyleBoxTexture.new()
+	turf.texture = ThemeFactory.get_tex("res://assets/ui/stadium_backdrop_bg.png")
+	duel.add_theme_stylebox_override("panel",turf)
+	var helmets := HBoxContainer.new()
+	for team in [GameStore.profile["favoriteTeam"],m["teamAbbr"]]:
+		var rival := helmets.get_child_count() > 0
+		if rival: helmets.add_child(ThemeFactory.make_label("%d - %d" % [m["userScore"],m["oppScore"]],39,Color.WHITE,true,true))
+		var helmet := TextureRect.new()
+		helmet.texture = ThemeFactory.get_tex("res://assets/teams/helmet_%s.png" % team)
+		helmet.custom_minimum_size = Vector2(148,148)
+		helmet.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		helmet.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		if rival: _face_left(helmet)
+		helmets.add_child(helmet)
+	duel.add_child(helmets)
+	mid.add_child(duel)
+	var rewards := VBoxContainer.new()
+	rewards.alignment = BoxContainer.ALIGNMENT_CENTER
+	rewards.add_child(ThemeFactory.make_label("   REWARDS",21,Color.WHITE,true))
+	rewards.add_child(ThemeFactory.make_label("   +%d FANS ON WIN" % m["fanStakes"],23,ThemeFactory.C_SUCCESS_TEXT,true))
+	rewards.add_child(ThemeFactory.make_label("   +120 XP ON COMPLETION",22,ThemeFactory.C_ACCENT_TEXT,true))
+	mid.add_child(rewards)
 	v.add_child(mid)
-
 	var bot := HBoxContainer.new()
-	bot.add_child(ThemeFactory.make_label("DRIVE %d/6 · ±%d FANS" % [mini(6, int(m["drive"])), int(m["fanStakes"])], 12, ThemeFactory.C_ACCENT))
+	bot.add_child(ThemeFactory.make_label("DRIVE %d / 6" % mini(6,int(m["drive"])),24,Color.WHITE,true))
 	var sp2 := Control.new(); sp2.size_flags_horizontal = Control.SIZE_EXPAND_FILL; bot.add_child(sp2)
 	if m["status"] == "active":
-		var pb := ThemeFactory.make_button("PLAY · 1 STAM", "success", 15)
+		var pb := ThemeFactory.make_button("PLAY      ·      1 STAM", "metallic", 20, ThemeFactory.C_ACCENT_TEXT)
+		pb.custom_minimum_size = Vector2(275,58)
 		pb.pressed.connect(func():
 			if GameStore.spend_stamina(1):
 				launch_gameplay.emit({"kind": "h2h", "match": m})
@@ -195,7 +280,8 @@ func _show_h2h_popup(holder: Control, m: Dictionary) -> void:
 
 # --- S17 DEFENSIVE GAMEPLAN ---
 func _build_gameplan() -> void:
-	var v := VBoxContainer.new(); v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); v.offset_left = 16; v.offset_right = -16; v.offset_top = 12; v.offset_bottom = -12
+	var safe := ThemeFactory.get_safe_margins(Vector2(1280, 720))
+	var v := VBoxContainer.new(); v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); v.offset_left = safe["left"] + 8; v.offset_right = -safe["right"] - 8; v.offset_top = 12; v.offset_bottom = -safe["bottom"] - 8
 	v.add_theme_constant_override("separation", 10); add_child(v)
 	v.add_child(ThemeFactory.make_label("DEFENSIVE GAMEPLAN (%d/5 ARMED)" % GameStore.gameplan_play_ids.size(), 22, Color.WHITE, true))
 	var g := GridContainer.new(); g.columns = 4; g.add_theme_constant_override("h_separation", 10); g.add_theme_constant_override("v_separation", 10)
@@ -205,7 +291,7 @@ func _build_gameplan() -> void:
 		var armed: bool = (p["id"] in GameStore.gameplan_play_ids)
 		var b := ThemeFactory.make_button(("🛡 " if armed else "") + p["name"], "danger" if armed else "metallic", 13)
 		b.custom_minimum_size = Vector2(220, 48)
-		b.pressed.connect(func(): GameStore.toggle_gameplan(p["id"]); _build_gameplan())
+		b.pressed.connect(func(): GameStore.toggle_gameplan(p["id"]); show_screen("GAMEPLAN"))
 		g.add_child(b)
 
 # --- S18 SEASONS HUB ---
@@ -214,7 +300,8 @@ func _build_seasons() -> void:
 	bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); add_child(bg)
 
-	var v := VBoxContainer.new(); v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); v.offset_left = 18; v.offset_right = -18; v.offset_top = 14; v.offset_bottom = -14
+	var safe_s := ThemeFactory.get_safe_margins(Vector2(1280, 720))
+	var v := VBoxContainer.new(); v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); v.offset_left = safe_s["left"] + 10; v.offset_right = -safe_s["right"] - 10; v.offset_top = 14; v.offset_bottom = -safe_s["bottom"] - 8
 	v.add_theme_constant_override("separation", 14); add_child(v)
 
 	if GameStore.season_campaign.is_empty():
@@ -223,7 +310,7 @@ func _build_seasons() -> void:
 		var cv := VBoxContainer.new(); cv.alignment = BoxContainer.ALIGNMENT_CENTER; cv.add_theme_constant_override("separation", 10)
 		cv.add_child(ThemeFactory.make_label("START 16-GAME NFL SEASON", 26, Color.WHITE, true))
 		var kb := ThemeFactory.make_button("KICKOFF SEASON 1", "success", 17)
-		kb.pressed.connect(func(): GameStore.start_new_season(); _build_seasons())
+		kb.pressed.connect(func(): GameStore.start_new_season(); show_screen("SEASON"))
 		cv.add_child(kb); card.add_child(cv); v.add_child(card)
 		var sp2 := Control.new(); sp2.size_flags_vertical = Control.SIZE_EXPAND_FILL; v.add_child(sp2)
 		return
@@ -242,29 +329,50 @@ func _build_seasons() -> void:
 	var cur_idx := clampi(int(camp["currentWeek"]) - 1, 0, games.size() - 1)
 	var cg: Dictionary = games[cur_idx]
 	var stage := PanelContainer.new(); stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	stage.add_theme_stylebox_override("panel", ThemeFactory.make_flat(Color(0.08, 0.1, 0.13, 0.90), ThemeFactory.C_BORDER, 2, 4))
+	stage.add_theme_stylebox_override("panel", ThemeFactory.make_flat(Color(0.02, 0.01, 0.03, 0.60), ThemeFactory.C_BORDER, 2, 4))
 	var sh := HBoxContainer.new(); sh.alignment = BoxContainer.ALIGNMENT_CENTER; sh.add_theme_constant_override("separation", 36)
 
 	var h1 := TextureRect.new(); h1.texture = ThemeFactory.get_tex("res://assets/teams/helmet_%s.png" % camp["userTeam"])
-	h1.custom_minimum_size = Vector2(118, 118); h1.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; h1.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	h1.custom_minimum_size = Vector2(328, 328); h1.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; h1.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	var h2 := TextureRect.new(); h2.texture = ThemeFactory.get_tex("res://assets/teams/helmet_%s.png" % cg["oppAbbr"])
-	h2.custom_minimum_size = Vector2(118, 118); h2.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; h2.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED; h2.flip_h = true
+	h2.custom_minimum_size = Vector2(328, 328); h2.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; h2.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED; _face_left(h2)
 
 	var cv2 := VBoxContainer.new(); cv2.alignment = BoxContainer.ALIGNMENT_CENTER; cv2.add_theme_constant_override("separation", 8)
 	cv2.add_child(ThemeFactory.make_label("SEASON %d · WEEK %d (%d-%d)" % [int(camp["seasonNumber"]), int(camp["currentWeek"]), int(camp["wins"]), int(camp["losses"])], 14, ThemeFactory.C_MODE_SEASON))
 	cv2.add_child(ThemeFactory.make_label("TODAY'S GAME: %s vs %s" % [camp["userTeam"], cg["oppAbbr"]], 24, Color.WHITE, true))
-	var pb := ThemeFactory.make_button("RESUME" if cg["status"] == "in_progress" else "PLAY GAME · 1 STAM", "success", 17)
+	var score := ThemeFactory.make_label("%d  -  %d" % [cg["userScore"], cg["cpuScore"]], 54, Color.WHITE, true, true)
+	score.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	cv2.add_child(score)
+	var game_info := PanelContainer.new()
+	game_info.add_theme_stylebox_override("panel",ThemeFactory.make_flat(Color("#171417"),ThemeFactory.C_BORDER,1,0))
+	var details := VBoxContainer.new()
+	details.add_child(ThemeFactory.make_label("Q%d     %02d:%02d     ·     DOWN %d     ·     %d TO GO" % [cg["quarter"],int(cg["clock"]/60),int(cg["clock"])%60,cg["down"],cg["ytg"]],17,Color.WHITE))
+	details.add_child(HSeparator.new())
+	details.add_child(ThemeFactory.make_label("GAME REWARDS ON WIN",21,Color.WHITE,true))
+	details.add_child(ThemeFactory.make_label("1,500 COINS",21,ThemeFactory.C_WARNING_TEXT,true))
+	details.add_child(ThemeFactory.make_label("120 XP",21,ThemeFactory.C_SUCCESS_TEXT,true))
+	game_info.add_child(details)
+	cv2.add_child(game_info)
+	var btn_box := HBoxContainer.new(); btn_box.add_theme_constant_override("separation", 12); btn_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	var pb := ThemeFactory.make_button("RESUME" if cg["status"] == "in_progress" else "PLAY OFFENSE · 1 STAM", "success", 16)
 	pb.pressed.connect(func():
 		if cg["status"] == "in_progress" or GameStore.spend_stamina(1):
-			launch_gameplay.emit({"kind": "season", "game": cg})
+			launch_gameplay.emit({"kind": "season", "game": cg, "startDefense": false})
 	)
-	cv2.add_child(pb)
+	var db := ThemeFactory.make_button("PLAY DEFENSE · FREE", "primary", 16)
+	db.pressed.connect(func():
+		launch_gameplay.emit({"kind": "season", "game": cg, "startDefense": true})
+	)
+	btn_box.add_child(pb); btn_box.add_child(db)
+	cv2.add_child(btn_box)
 	sh.add_child(h1); sh.add_child(cv2); sh.add_child(h2)
 	stage.add_child(sh); v.add_child(stage)
 
 # --- S19 / S20 LEAGUES ---
 func _build_leagues() -> void:
-	var v := VBoxContainer.new(); v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); v.offset_left = 16; v.offset_right = -16; v.offset_top = 12; v.offset_bottom = -12
+	ThemeFactory.add_stadium(self)
+	var safe_l := ThemeFactory.get_safe_margins(Vector2(1280, 720))
+	var v := VBoxContainer.new(); v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); v.offset_left = safe_l["left"] + 8; v.offset_right = -safe_l["right"] - 8; v.offset_top = 12; v.offset_bottom = -safe_l["bottom"] - 8
 	v.add_theme_constant_override("separation", 10); add_child(v)
 
 	if GameStore.league.is_empty():
@@ -272,7 +380,7 @@ func _build_leagues() -> void:
 		name_in.add_theme_stylebox_override("normal", ThemeFactory.make_flat(ThemeFactory.C_BG, ThemeFactory.C_BORDER, 2, 2))
 		name_in.add_theme_color_override("font_color", Color.WHITE)
 		var cb := ThemeFactory.make_button("CREATE / JOIN LEAGUE", "success", 15)
-		cb.pressed.connect(func(): GameStore.create_league(name_in.text); _build_leagues())
+		cb.pressed.connect(func(): GameStore.create_league(name_in.text); show_screen("LEAGUES"))
 		v.add_child(ThemeFactory.make_label("JOIN OR CREATE A LEAGUE", 22, Color.WHITE, true))
 		v.add_child(name_in); v.add_child(cb)
 		return
@@ -280,28 +388,55 @@ func _build_leagues() -> void:
 	var lg: Dictionary = GameStore.league
 	var bar := HBoxContainer.new(); bar.add_theme_constant_override("separation", 8)
 	for sb in ["Hub", "LvL", "Chat"]:
-		var b := ThemeFactory.make_button(sb, "primary" if _league_sub == sb else "metallic", 13, ThemeFactory.C_MODE_LEAGUES)
-		b.pressed.connect(func(): _league_sub = sb; _build_leagues())
+		var b := ThemeFactory.section_tab(sb, _league_sub == sb)
+		b.pressed.connect(func(): _league_sub = sb; show_screen("LEAGUES"))
 		bar.add_child(b)
 	bar.add_child(ThemeFactory.make_label(lg["name"].to_upper(), 16, ThemeFactory.C_MODE_LEAGUES))
 	v.add_child(bar)
 
 	if _league_sub == "Hub":
 		var grid := GridContainer.new(); grid.columns = 4; grid.add_theme_constant_override("h_separation", 10)
-		for t in [["LEAGUE INFO", "Members: %d" % lg["members"].size()], ["CHAMPIONSHIPS", "Internal Bracket"], ["LvL TOURNAMENT", "3-Drive War"], ["LEAGUE CHAT", "%d Messages" % lg["chat"].size()]]:
-			var b := ThemeFactory.make_button(t[0] + "\n" + t[1], "metallic", 14, ThemeFactory.C_MODE_LEAGUES)
-			b.custom_minimum_size = Vector2(240, 140)
-			b.pressed.connect(func(): _league_sub = "Chat" if t[0] == "LEAGUE CHAT" else "LvL"; _build_leagues())
+		for t in [["LEAGUE INFO", "Members", "%d / 32" % lg["members"].size(), "Roster"], ["CHAMPIONSHIPS", "Rushing yards", str(lg["rushYds"]), "LvL"], ["LvL TOURNAMENT", "Passing yards", str(lg["passYds"]), "LvL"], ["LEAGUE CHAT", "Messages", str(lg["chat"].size()), "Chat"]]:
+			var b := Button.new()
+			b.custom_minimum_size = Vector2(286, 448)
+			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			b.add_theme_stylebox_override("normal",ThemeFactory.make_flat(Color("#0d0a0d"),ThemeFactory.C_BORDER,2,0))
+			var art := VBoxContainer.new()
+			art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+			art.offset_left = 10
+			art.offset_right = -10
+			art.offset_bottom = -10
+			var emblem := _LeagueEmblem.new()
+			emblem.kind = t[3]
+			emblem.custom_minimum_size.y = 256
+			if t[3] == "Roster" or t[0] == "LvL TOURNAMENT":
+				emblem.team = ThemeFactory.get_tex("res://assets/teams/%s.png" % GameStore.profile["favoriteTeam"])
+			art.add_child(emblem)
+			art.add_child(ThemeFactory.make_label(t[0],26,Color.WHITE,true))
+			var info := ThemeFactory.make_label(lg["name"] if t[3]=="Roster" else ("Open league chat" if t[3]=="Chat" else "Compete in a league tournament"),16,ThemeFactory.C_MUTED)
+			info.size_flags_vertical = Control.SIZE_EXPAND_FILL
+			info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			art.add_child(info)
+			art.add_child(HSeparator.new())
+			art.add_child(ThemeFactory.make_label("%s     %s" % [t[1],t[2]],19,Color.WHITE,true))
+			art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			for child in art.get_children(): child.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			b.add_child(art)
+			b.pressed.connect(func(): _league_sub = t[3]; show_screen("LEAGUES"))
 			grid.add_child(b)
+		grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		v.add_child(grid)
+	elif _league_sub == "Roster":
+		_add_members(v,lg)
 	elif _league_sub == "LvL":
 		var tr: Dictionary = lg.get("tourney", {})
 		if tr.is_empty():
 			var spb := ThemeFactory.make_button("SPIN LvL TOURNAMENT", "success", 16)
-			spb.pressed.connect(func(): GameStore.spin_lvl_tourney(); _build_leagues())
+			spb.pressed.connect(func(): GameStore.spin_lvl_tourney(); show_screen("LEAGUES"))
 			v.add_child(spb)
 		else:
 			v.add_child(ThemeFactory.make_label("%s: %d  VS  %s: %d  (DRIVES LEFT: %d)" % [lg["name"].to_upper(), int(tr["userScore"]), tr["rival"].to_upper(), int(tr["rivalScore"]), int(tr["drivesLeft"])], 18, ThemeFactory.C_WARNING_TEXT, true))
+			_add_members(v,lg)
 			if int(tr["drivesLeft"]) > 0:
 				var plb := ThemeFactory.make_button("PLAY LvL DRIVE", "success", 15)
 				plb.pressed.connect(func(): launch_gameplay.emit({"kind": "lvl", "tourney": tr}))
@@ -311,7 +446,7 @@ func _build_leagues() -> void:
 			v.add_child(ThemeFactory.make_label("%s: %s" % [msg["sender"], msg["body"]], 13, Color.WHITE))
 		var ci := LineEdit.new(); ci.placeholder_text = "Message league..."; ci.custom_minimum_size = Vector2(360, 34)
 		var snd := ThemeFactory.make_button("SEND", "primary", 13)
-		snd.pressed.connect(func(): GameStore.send_league_chat(ci.text); _build_leagues())
+		snd.pressed.connect(func(): GameStore.send_league_chat(ci.text); show_screen("LEAGUES"))
 		var cr := HBoxContainer.new(); cr.add_child(ci); cr.add_child(snd); v.add_child(cr)
 
 # --- S04 / S25 / S26 INBOX, TROPHY ROOM & SETTINGS ---
@@ -321,7 +456,7 @@ func _build_inbox() -> void:
 	hdr.add_child(ThemeFactory.make_label("INBOX & GAME NEWS", 20, Color.WHITE, true))
 	var sp := Control.new(); sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL; hdr.add_child(sp)
 	var cab := ThemeFactory.make_button("CLAIM ALL REWARDS", "success", 13)
-	cab.pressed.connect(func(): GameStore.claim_all_inbox(); _build_inbox())
+	cab.pressed.connect(func(): GameStore.claim_all_inbox(); show_screen("INBOX & NEWS"))
 	hdr.add_child(cab); v.add_child(hdr)
 	for item in GameStore.inbox:
 		var p := PanelContainer.new(); p.add_theme_stylebox_override("panel", ThemeFactory.make_flat(ThemeFactory.C_SURFACE_RAISED, ThemeFactory.C_BORDER, 1, 3))
@@ -346,7 +481,7 @@ func _build_trophy_room() -> void:
 		var ready: bool = int(a["current"]) >= int(a["target"]) and not a["claimed"]
 		var cb := ThemeFactory.make_button("COMPLETED" if a["claimed"] else ("CLAIM +%d" % int(a["coins"]) if ready else "IN PROGRESS"), "success" if ready else "metallic", 12)
 		cb.disabled = not ready
-		cb.pressed.connect(func(): GameStore.claim_achievement(a["id"]); _build_trophy_room())
+		cb.pressed.connect(func(): GameStore.claim_achievement(a["id"]); show_screen("TROPHY ROOM"))
 		h.add_child(cb); p.add_child(h); v.add_child(p)
 
 func _build_settings() -> void:
@@ -360,3 +495,58 @@ func _build_settings() -> void:
 	var sfx_s := HSlider.new(); sfx_s.min_value = 0.0; sfx_s.max_value = 1.0; sfx_s.step = 0.05; sfx_s.value = AudioFX.sfx_volume; sfx_s.custom_minimum_size = Vector2(260, 24)
 	sfx_s.value_changed.connect(func(val): AudioFX.sfx_volume = val; GameStore.profile["prefs"]["sfxVolume"] = val; GameStore.save_game())
 	v.add_child(ThemeFactory.make_label("SFX & WHISTLE VOLUME", 13, ThemeFactory.C_MUTED)); v.add_child(sfx_s)
+
+# The generated helmet art has the abbreviation centered at x=105 of 256.
+# Reverse the shell but keep that central decal readable.
+func _face_left(helmet: TextureRect) -> void:
+	helmet.flip_h = true
+	var mat := ShaderMaterial.new()
+	mat.shader = Shader.new()
+	mat.shader.code = """
+		shader_type canvas_item;
+		void fragment() {
+			vec2 uv = UV;
+			vec2 dist = abs(uv * 256.0 - vec2(105.0, 106.0));
+			float decal = (1.0 - smoothstep(42.0, 53.0, dist.x)) *
+				(1.0 - smoothstep(21.0, 31.0, dist.y));
+			vec2 reversed = vec2(210.0 / 256.0 - uv.x, uv.y);
+			COLOR = mix(texture(TEXTURE, uv), texture(TEXTURE, reversed), decal);
+		}
+	"""
+	helmet.material = mat
+
+func _add_members(container: VBoxContainer, league: Dictionary) -> void:
+	for member in league["members"]:
+		var row := PanelContainer.new()
+		row.add_theme_stylebox_override("panel",ThemeFactory.make_flat(Color("#171419"),ThemeFactory.C_BORDER,1,0))
+		var strip := HBoxContainer.new()
+		var icon := TextureRect.new()
+		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		icon.custom_minimum_size = Vector2(100,78)
+		icon.texture = ThemeFactory.get_tex("res://assets/teams/%s.png" % member["abbr"])
+		strip.add_child(icon)
+		for txt in [member["name"],"LV %d" % member["lvl"], "%d OVR" % member["ovr"]]:
+			var stat := ThemeFactory.make_label(str(txt),23,Color.WHITE,true)
+			stat.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			strip.add_child(stat)
+		row.add_child(strip)
+		container.add_child(row)
+
+class _LeagueEmblem extends Control:
+	var team: Texture2D
+	var kind: String
+	func _draw() -> void:
+		var c := size*.5
+		if team:
+			draw_texture_rect(team,Rect2(c-Vector2(115,115),Vector2(230,230)),false)
+		elif kind == "Chat":
+			draw_rect(Rect2(c-Vector2(85,52),Vector2(170,102)),Color.LIGHT_GRAY)
+			draw_colored_polygon(PackedVector2Array([c+Vector2(-55,46),c+Vector2(-55,81),c+Vector2(-12,46)]),Color.LIGHT_GRAY)
+			for i in [-1,0,1]: draw_circle(c+Vector2(40*i,0),10,Color("#29272a"))
+		else:
+			for side in [-1,1]: draw_arc(c+Vector2(side*45,-40),39,0,TAU,40,Color.LIGHT_GRAY,10,true)
+			draw_rect(Rect2(c-Vector2(56,87),Vector2(112,56)),Color.WHITE)
+			draw_circle(c-Vector2(0,32),56,Color.WHITE)
+			draw_line(c,c+Vector2(0,58),Color.WHITE,18)
+			draw_rect(Rect2(c+Vector2(-47,56),Vector2(94,16)),Color.LIGHT_GRAY)

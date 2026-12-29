@@ -869,7 +869,7 @@
       "quicksellCoins": 10000,
       "boostStat": "SPD",
       "boostAmount": 2,
-      "espnId": null,
+      "espnId": 4869579,
       "stats": {
         "SPD": 99,
         "STR": 89,
@@ -1157,7 +1157,7 @@
       "quicksellCoins": 10000,
       "boostStat": null,
       "boostAmount": 0,
-      "espnId": null,
+      "espnId": 3139387,
       "stats": {
         "SPD": 99,
         "STR": 91,
@@ -2273,7 +2273,7 @@
       "quicksellCoins": 10000,
       "boostStat": null,
       "boostAmount": 0,
-      "espnId": 3915442,
+      "espnId": 3672833,
       "stats": {
         "SPD": 77,
         "STR": 97,
@@ -2345,7 +2345,7 @@
       "quicksellCoins": 10000,
       "boostStat": null,
       "boostAmount": 0,
-      "espnId": 4241985,
+      "espnId": 4241385,
       "stats": {
         "SPD": 80,
         "STR": 99,
@@ -2368,10 +2368,10 @@
     },
     {
       "id": "cur_ragnow_91",
-      "firstName": "Frank",
-      "lastName": "Ragnow",
-      "teamAbbr": "DET",
-      "jerseyNumber": 77,
+      "firstName": "Ryan",
+      "lastName": "Kelly",
+      "teamAbbr": "IND",
+      "jerseyNumber": 78,
       "position": "C",
       "era": "current2026",
       "programName": "Base Elite",
@@ -2381,7 +2381,7 @@
       "quicksellCoins": 10000,
       "boostStat": null,
       "boostAmount": 0,
-      "espnId": 3127290,
+      "espnId": 2578475,
       "stats": {
         "SPD": 77,
         "STR": 97,
@@ -2705,7 +2705,7 @@
       "quicksellCoins": 10000,
       "boostStat": null,
       "boostAmount": 0,
-      "espnId": 3120348,
+      "espnId": 3138826,
       "stats": {
         "SPD": 96,
         "STR": 90,
@@ -2849,7 +2849,7 @@
       "quicksellCoins": 10000,
       "boostStat": null,
       "boostAmount": 0,
-      "espnId": 4429004,
+      "espnId": 4426434,
       "stats": {
         "SPD": 96,
         "STR": 86,
@@ -2885,7 +2885,7 @@
       "quicksellCoins": 10000,
       "boostStat": null,
       "boostAmount": 0,
-      "espnId": 4575431,
+      "espnId": 4575517,
       "stats": {
         "SPD": 98,
         "STR": 88,
@@ -2957,7 +2957,7 @@
       "quicksellCoins": 10000,
       "boostStat": null,
       "boostAmount": 0,
-      "espnId": 3917574,
+      "espnId": 3919512,
       "stats": {
         "SPD": 95,
         "STR": 85,
@@ -3065,7 +3065,7 @@
       "quicksellCoins": 10000,
       "boostStat": null,
       "boostAmount": 0,
-      "espnId": 3916922,
+      "espnId": 3916370,
       "stats": {
         "SPD": 90,
         "STR": 84,
@@ -3281,7 +3281,7 @@
       "quicksellCoins": 10000,
       "boostStat": null,
       "boostAmount": 0,
-      "espnId": null,
+      "espnId": 10452,
       "stats": {
         "SPD": 98,
         "STR": 90,
@@ -3353,7 +3353,7 @@
       "quicksellCoins": 1200,
       "boostStat": null,
       "boostAmount": 0,
-      "espnId": null,
+      "espnId": 15009,
       "stats": {
         "SPD": 87,
         "STR": 77,
@@ -3389,7 +3389,7 @@
       "quicksellCoins": 10000,
       "boostStat": null,
       "boostAmount": 0,
-      "espnId": null,
+      "espnId": 13934,
       "stats": {
         "SPD": 99,
         "STR": 90,
@@ -3425,7 +3425,7 @@
       "quicksellCoins": 10000,
       "boostStat": null,
       "boostAmount": 0,
-      "espnId": null,
+      "espnId": 13982,
       "stats": {
         "SPD": 99,
         "STR": 89,
@@ -3569,7 +3569,7 @@
       "quicksellCoins": 10000,
       "boostStat": null,
       "boostAmount": 0,
-      "espnId": null,
+      "espnId": 14086,
       "stats": {
         "SPD": 99,
         "STR": 89,
@@ -3605,7 +3605,7 @@
       "quicksellCoins": 10000,
       "boostStat": null,
       "boostAmount": 0,
-      "espnId": null,
+      "espnId": 13979,
       "stats": {
         "SPD": 83,
         "STR": 99,
@@ -3677,7 +3677,7 @@
       "quicksellCoins": 10000,
       "boostStat": null,
       "boostAmount": 0,
-      "espnId": null,
+      "espnId": 15124,
       "stats": {
         "SPD": 97,
         "STR": 87,
@@ -3857,7 +3857,7 @@
       "quicksellCoins": 1200,
       "boostStat": null,
       "boostAmount": 0,
-      "espnId": null,
+      "espnId": 14202,
       "stats": {
         "SPD": 83,
         "STR": 77,
@@ -4073,7 +4073,7 @@
       "quicksellCoins": 1200,
       "boostStat": null,
       "boostAmount": 0,
-      "espnId": null,
+      "espnId": 13645,
       "stats": {
         "SPD": 86,
         "STR": 76,
@@ -4109,7 +4109,7 @@
       "quicksellCoins": 1200,
       "boostStat": null,
       "boostAmount": 0,
-      "espnId": null,
+      "espnId": 4240004,
       "stats": {
         "SPD": 70,
         "STR": 90,
@@ -4181,7 +4181,7 @@
       "quicksellCoins": 1200,
       "boostStat": null,
       "boostAmount": 0,
-      "espnId": null,
+      "espnId": 14994,
       "stats": {
         "SPD": 69,
         "STR": 89,
@@ -4325,7 +4325,7 @@
       "quicksellCoins": 1200,
       "boostStat": null,
       "boostAmount": 0,
-      "espnId": 3915376,
+      "espnId": 3917668,
       "stats": {
         "SPD": 80,
         "STR": 74,
@@ -4469,7 +4469,7 @@
       "quicksellCoins": 1200,
       "boostStat": null,
       "boostAmount": 0,
-      "espnId": 4567048,
+      "espnId": 4683487,
       "stats": {
         "SPD": 68,
         "STR": 88,
@@ -4505,7 +4505,7 @@
       "quicksellCoins": 1200,
       "boostStat": null,
       "boostAmount": 0,
-      "espnId": 4361487,
+      "espnId": 4361985,
       "stats": {
         "SPD": 69,
         "STR": 89,
@@ -4577,7 +4577,7 @@
       "quicksellCoins": 1200,
       "boostStat": null,
       "boostAmount": 0,
-      "espnId": 16779,
+      "espnId": 16740,
       "stats": {
         "SPD": 68,
         "STR": 88,
@@ -4613,7 +4613,7 @@
       "quicksellCoins": 1200,
       "boostStat": null,
       "boostAmount": 0,
-      "espnId": 4372053,
+      "espnId": 4360499,
       "stats": {
         "SPD": 69,
         "STR": 89,
@@ -4685,7 +4685,7 @@
       "quicksellCoins": 1200,
       "boostStat": null,
       "boostAmount": 0,
-      "espnId": 3728265,
+      "espnId": 3929851,
       "stats": {
         "SPD": 81,
         "STR": 75,
@@ -4721,7 +4721,7 @@
       "quicksellCoins": 1200,
       "boostStat": null,
       "boostAmount": 0,
-      "espnId": 3915195,
+      "espnId": 3676833,
       "stats": {
         "SPD": 90,
         "STR": 76,
@@ -4757,7 +4757,7 @@
       "quicksellCoins": 1200,
       "boostStat": null,
       "boostAmount": 0,
-      "espnId": 4243330,
+      "espnId": 4241720,
       "stats": {
         "SPD": 87,
         "STR": 74,
@@ -4865,7 +4865,7 @@
       "quicksellCoins": 350,
       "boostStat": null,
       "boostAmount": 0,
-      "espnId": 3051738,
+      "espnId": 2975417,
       "stats": {
         "SPD": 73,
         "STR": 67,
@@ -4924,10 +4924,10 @@
     },
     {
       "id": "s_wr_2",
-      "firstName": "Brenton",
-      "lastName": "Bersin",
+      "firstName": "Ted",
+      "lastName": "Ginn",
       "teamAbbr": "CAR",
-      "jerseyNumber": 11,
+      "jerseyNumber": 13,
       "position": "WR",
       "era": "classic2015",
       "programName": "Base Silver",
@@ -4937,7 +4937,7 @@
       "quicksellCoins": 350,
       "boostStat": null,
       "boostAmount": 0,
-      "espnId": null,
+      "espnId": 10453,
       "stats": {
         "SPD": 72,
         "STR": 62,
@@ -5009,7 +5009,7 @@
       "quicksellCoins": 350,
       "boostStat": null,
       "boostAmount": 0,
-      "espnId": null,
+      "espnId": 4427637,
       "stats": {
         "SPD": 58,
         "STR": 78,
@@ -5081,7 +5081,7 @@
       "quicksellCoins": 350,
       "boostStat": null,
       "boostAmount": 0,
-      "espnId": null,
+      "espnId": 4035448,
       "stats": {
         "SPD": 58,
         "STR": 78,
@@ -5117,7 +5117,7 @@
       "quicksellCoins": 350,
       "boostStat": null,
       "boostAmount": 0,
-      "espnId": null,
+      "espnId": 3693166,
       "stats": {
         "SPD": 60,
         "STR": 80,
@@ -5153,7 +5153,7 @@
       "quicksellCoins": 350,
       "boostStat": null,
       "boostAmount": 0,
-      "espnId": null,
+      "espnId": 3116748,
       "stats": {
         "SPD": 59,
         "STR": 79,
@@ -5189,7 +5189,7 @@
       "quicksellCoins": 350,
       "boostStat": null,
       "boostAmount": 0,
-      "espnId": null,
+      "espnId": 4240754,
       "stats": {
         "SPD": 73,
         "STR": 67,
@@ -5225,7 +5225,7 @@
       "quicksellCoins": 350,
       "boostStat": null,
       "boostAmount": 0,
-      "espnId": null,
+      "espnId": 4362851,
       "stats": {
         "SPD": 74,
         "STR": 68,
@@ -5261,7 +5261,7 @@
       "quicksellCoins": 350,
       "boostStat": null,
       "boostAmount": 0,
-      "espnId": null,
+      "espnId": 2576283,
       "stats": {
         "SPD": 76,
         "STR": 66,
@@ -5297,7 +5297,7 @@
       "quicksellCoins": 350,
       "boostStat": null,
       "boostAmount": 0,
-      "espnId": null,
+      "espnId": 4046675,
       "stats": {
         "SPD": 78,
         "STR": 68,
@@ -5333,7 +5333,7 @@
       "quicksellCoins": 350,
       "boostStat": null,
       "boostAmount": 0,
-      "espnId": null,
+      "espnId": 3050478,
       "stats": {
         "SPD": 73,
         "STR": 67,
@@ -5369,7 +5369,7 @@
       "quicksellCoins": 350,
       "boostStat": null,
       "boostAmount": 0,
-      "espnId": null,
+      "espnId": 3915398,
       "stats": {
         "SPD": 72,
         "STR": 66,
@@ -5405,7 +5405,7 @@
       "quicksellCoins": 350,
       "boostStat": null,
       "boostAmount": 0,
-      "espnId": null,
+      "espnId": 4259493,
       "stats": {
         "SPD": 77,
         "STR": 67,
@@ -5441,7 +5441,7 @@
       "quicksellCoins": 350,
       "boostStat": null,
       "boostAmount": 0,
-      "espnId": null,
+      "espnId": 2973405,
       "stats": {
         "SPD": 76,
         "STR": 66,
@@ -5477,7 +5477,7 @@
       "quicksellCoins": 100,
       "boostStat": null,
       "boostAmount": 0,
-      "espnId": null,
+      "espnId": 12471,
       "stats": {
         "SPD": 62,
         "STR": 56,
@@ -5585,7 +5585,7 @@
       "quicksellCoins": 100,
       "boostStat": null,
       "boostAmount": 0,
-      "espnId": null,
+      "espnId": 17051,
       "stats": {
         "SPD": 66,
         "STR": 56,
@@ -5657,7 +5657,7 @@
       "quicksellCoins": 100,
       "boostStat": null,
       "boostAmount": 0,
-      "espnId": null,
+      "espnId": 16318,
       "stats": {
         "SPD": 61,
         "STR": 55,
@@ -5680,10 +5680,10 @@
     },
     {
       "id": "b_ot_1",
-      "firstName": "Mitchell",
-      "lastName": "Van Dyk",
-      "teamAbbr": "PIT",
-      "jerseyNumber": 69,
+      "firstName": "Eric",
+      "lastName": "Fisher",
+      "teamAbbr": "KC",
+      "jerseyNumber": 72,
       "position": "OT",
       "era": "classic2015",
       "programName": "Starter",
@@ -5693,7 +5693,7 @@
       "quicksellCoins": 100,
       "boostStat": null,
       "boostAmount": 0,
-      "espnId": null,
+      "espnId": 15790,
       "stats": {
         "SPD": 50,
         "STR": 66,
@@ -5788,10 +5788,10 @@
     },
     {
       "id": "b_de_1",
-      "firstName": "Mike",
-      "lastName": "Catapano",
+      "firstName": "Tamba",
+      "lastName": "Hali",
       "teamAbbr": "KC",
-      "jerseyNumber": 90,
+      "jerseyNumber": 91,
       "position": "DE",
       "era": "classic2015",
       "programName": "Starter",
@@ -5873,7 +5873,7 @@
       "quicksellCoins": 100,
       "boostStat": null,
       "boostAmount": 0,
-      "espnId": null,
+      "espnId": 16707,
       "stats": {
         "SPD": 62,
         "STR": 56,
@@ -5909,7 +5909,7 @@
       "quicksellCoins": 100,
       "boostStat": null,
       "boostAmount": 0,
-      "espnId": null,
+      "espnId": 13165,
       "stats": {
         "SPD": 61,
         "STR": 55,
@@ -5945,7 +5945,7 @@
       "quicksellCoins": 100,
       "boostStat": null,
       "boostAmount": 0,
-      "espnId": null,
+      "espnId": 16750,
       "stats": {
         "SPD": 65,
         "STR": 55,
@@ -5981,7 +5981,7 @@
       "quicksellCoins": 100,
       "boostStat": null,
       "boostAmount": 0,
-      "espnId": null,
+      "espnId": 4032749,
       "stats": {
         "SPD": 66,
         "STR": 56,
@@ -6017,7 +6017,7 @@
       "quicksellCoins": 100,
       "boostStat": null,
       "boostAmount": 0,
-      "espnId": null,
+      "espnId": 17427,
       "stats": {
         "SPD": 63,
         "STR": 57,
@@ -6053,7 +6053,7 @@
       "quicksellCoins": 100,
       "boostStat": null,
       "boostAmount": 0,
-      "espnId": null,
+      "espnId": 8513,
       "stats": {
         "SPD": 63,
         "STR": 57,
@@ -6089,7 +6089,7 @@
       "quicksellCoins": 100,
       "boostStat": null,
       "boostAmount": 0,
-      "espnId": null,
+      "espnId": 16945,
       "stats": {
         "SPD": 68,
         "STR": 58,
@@ -7800,6 +7800,480 @@
           [
             8,
             12
+          ]
+        ]
+      }
+    },
+    {
+      "id": "def_43_cover2",
+      "formation": "4-3 Over",
+      "name": "Cover 2 Zone",
+      "category": "Defense",
+      "shortTag": "DEF",
+      "isSuggested": true,
+      "primaryTarget": "MLB1",
+      "defRole": "MLB2",
+      "routes": {
+        "CB1": [
+          [
+            -1,
+            5
+          ]
+        ],
+        "CB2": [
+          [
+            1,
+            5
+          ]
+        ],
+        "S1": [
+          [
+            -6,
+            16
+          ]
+        ],
+        "S2": [
+          [
+            6,
+            16
+          ]
+        ],
+        "LB2": [
+          [
+            0,
+            9
+          ]
+        ]
+      }
+    },
+    {
+      "id": "def_43_cover3",
+      "formation": "4-3 Over",
+      "name": "Cover 3 Sky",
+      "category": "Defense",
+      "shortTag": "DEF",
+      "isSuggested": true,
+      "primaryTarget": "S1",
+      "defRole": "S1",
+      "routes": {
+        "CB1": [
+          [
+            0,
+            15
+          ]
+        ],
+        "CB2": [
+          [
+            0,
+            15
+          ]
+        ],
+        "S1": [
+          [
+            0,
+            18
+          ]
+        ],
+        "S2": [
+          [
+            6,
+            6
+          ]
+        ],
+        "LB1": [
+          [
+            -4,
+            7
+          ]
+        ],
+        "LB3": [
+          [
+            4,
+            7
+          ]
+        ]
+      }
+    },
+    {
+      "id": "def_43_blitz",
+      "formation": "4-3 Stack",
+      "name": "Sam Mike Blitz",
+      "category": "Defense",
+      "shortTag": "BLITZ",
+      "isSuggested": true,
+      "primaryTarget": "LB2",
+      "defRole": "LB2",
+      "routes": {
+        "LB1": [
+          [
+            2,
+            -5
+          ]
+        ],
+        "LB2": [
+          [
+            0,
+            -6
+          ]
+        ],
+        "CB1": [
+          [
+            0,
+            10
+          ]
+        ],
+        "CB2": [
+          [
+            0,
+            10
+          ]
+        ],
+        "S1": [
+          [
+            -4,
+            14
+          ]
+        ],
+        "S2": [
+          [
+            4,
+            14
+          ]
+        ]
+      }
+    },
+    {
+      "id": "def_34_tampa2",
+      "formation": "3-4 Odd",
+      "name": "Tampa 2",
+      "category": "Defense",
+      "shortTag": "DEF",
+      "isSuggested": false,
+      "primaryTarget": "MLB1",
+      "defRole": "LB2",
+      "routes": {
+        "LB2": [
+          [
+            0,
+            13
+          ]
+        ],
+        "CB1": [
+          [
+            -1,
+            6
+          ]
+        ],
+        "CB2": [
+          [
+            1,
+            6
+          ]
+        ],
+        "S1": [
+          [
+            -6,
+            16
+          ]
+        ],
+        "S2": [
+          [
+            6,
+            16
+          ]
+        ]
+      }
+    },
+    {
+      "id": "def_34_pinch",
+      "formation": "3-4 Odd",
+      "name": "Pinch Buck 0",
+      "category": "Defense",
+      "shortTag": "BLITZ",
+      "isSuggested": false,
+      "primaryTarget": "LB1",
+      "defRole": "LB1",
+      "routes": {
+        "LB1": [
+          [
+            3,
+            -6
+          ]
+        ],
+        "LB2": [
+          [
+            0,
+            -6
+          ]
+        ],
+        "LB3": [
+          [
+            -3,
+            -6
+          ]
+        ],
+        "CB1": [
+          [
+            0,
+            9
+          ]
+        ],
+        "CB2": [
+          [
+            0,
+            9
+          ]
+        ]
+      }
+    },
+    {
+      "id": "def_nickel_man",
+      "formation": "Nickel 2-4-5",
+      "name": "Cover 2 Man",
+      "category": "Defense",
+      "shortTag": "DEF",
+      "isSuggested": true,
+      "primaryTarget": "CB1",
+      "defRole": "LB2",
+      "routes": {
+        "CB1": [
+          [
+            0,
+            10
+          ]
+        ],
+        "CB2": [
+          [
+            0,
+            10
+          ]
+        ],
+        "S1": [
+          [
+            -6,
+            16
+          ]
+        ],
+        "S2": [
+          [
+            6,
+            16
+          ]
+        ],
+        "LB1": [
+          [
+            -3,
+            6
+          ]
+        ]
+      }
+    },
+    {
+      "id": "def_nickel_fire",
+      "formation": "Nickel 2-4-5",
+      "name": "Nickel Fire Zone",
+      "category": "Defense",
+      "shortTag": "BLITZ",
+      "isSuggested": false,
+      "primaryTarget": "LB3",
+      "defRole": "LB3",
+      "routes": {
+        "LB3": [
+          [
+            -2,
+            -6
+          ]
+        ],
+        "CB1": [
+          [
+            0,
+            14
+          ]
+        ],
+        "CB2": [
+          [
+            0,
+            14
+          ]
+        ],
+        "S1": [
+          [
+            0,
+            17
+          ]
+        ],
+        "LB2": [
+          [
+            2,
+            8
+          ]
+        ]
+      }
+    },
+    {
+      "id": "def_nickel_c4",
+      "formation": "Nickel 2-4-5",
+      "name": "Cover 4 Drop",
+      "category": "Defense",
+      "shortTag": "DEF",
+      "isSuggested": false,
+      "primaryTarget": "S2",
+      "defRole": "S2",
+      "routes": {
+        "CB1": [
+          [
+            0,
+            16
+          ]
+        ],
+        "CB2": [
+          [
+            0,
+            16
+          ]
+        ],
+        "S1": [
+          [
+            -4,
+            17
+          ]
+        ],
+        "S2": [
+          [
+            4,
+            17
+          ]
+        ]
+      }
+    },
+    {
+      "id": "def_dime_man",
+      "formation": "Dime Flat",
+      "name": "Man 2 Deep",
+      "category": "Defense",
+      "shortTag": "DEF",
+      "isSuggested": false,
+      "primaryTarget": "S1",
+      "defRole": "S1",
+      "routes": {
+        "CB1": [
+          [
+            0,
+            12
+          ]
+        ],
+        "CB2": [
+          [
+            0,
+            12
+          ]
+        ],
+        "S1": [
+          [
+            -6,
+            17
+          ]
+        ],
+        "S2": [
+          [
+            6,
+            17
+          ]
+        ]
+      }
+    },
+    {
+      "id": "def_dime_prev",
+      "formation": "Dime Flat",
+      "name": "Prevent Deep",
+      "category": "Defense",
+      "shortTag": "DEF",
+      "isSuggested": false,
+      "primaryTarget": "S2",
+      "defRole": "S2",
+      "routes": {
+        "CB1": [
+          [
+            0,
+            20
+          ]
+        ],
+        "CB2": [
+          [
+            0,
+            20
+          ]
+        ],
+        "S1": [
+          [
+            -6,
+            22
+          ]
+        ],
+        "S2": [
+          [
+            6,
+            22
+          ]
+        ]
+      }
+    },
+    {
+      "id": "def_gl_blitz",
+      "formation": "Goal Line",
+      "name": "Goal Line Blitz",
+      "category": "Defense",
+      "shortTag": "BLITZ",
+      "isSuggested": false,
+      "primaryTarget": "LB2",
+      "defRole": "LB2",
+      "routes": {
+        "LB1": [
+          [
+            2,
+            -6
+          ]
+        ],
+        "LB2": [
+          [
+            0,
+            -6
+          ]
+        ],
+        "LB3": [
+          [
+            -2,
+            -6
+          ]
+        ]
+      }
+    },
+    {
+      "id": "def_gl_man",
+      "formation": "Goal Line",
+      "name": "Goal Line Stuff",
+      "category": "Defense",
+      "shortTag": "DEF",
+      "isSuggested": false,
+      "primaryTarget": "DL2",
+      "defRole": "DL2",
+      "routes": {
+        "LB1": [
+          [
+            1,
+            -2
+          ]
+        ],
+        "LB2": [
+          [
+            0,
+            -2
+          ]
+        ],
+        "LB3": [
+          [
+            -1,
+            -2
           ]
         ]
       }

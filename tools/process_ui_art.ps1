@@ -190,33 +190,37 @@ Save-GradientRect "$uiDir/btn_green.png" 64 40 ([System.Drawing.Color]::FromArgb
 Save-GradientRect "$uiDir/btn_blue.png" 64 40 ([System.Drawing.Color]::FromArgb(255,18,132,204)) ([System.Drawing.Color]::FromArgb(255,6,78,132)) ([System.Drawing.Color]::FromArgb(255,88,196,255)) $null
 Save-GradientRect "$uiDir/btn_red.png" 64 40 ([System.Drawing.Color]::FromArgb(255,220,46,46)) ([System.Drawing.Color]::FromArgb(255,148,20,20)) ([System.Drawing.Color]::FromArgb(255,255,120,120)) $null
 
-# Yardage ruler strip texture (1024x36)
+# Yardage ruler strip texture (1024x36 - crisp S21 light silver yardage ruler)
 $ruler = New-Object System.Drawing.Bitmap 1024, 36
 $rg = [System.Drawing.Graphics]::FromImage($ruler)
-$rg.Clear([System.Drawing.Color]::FromArgb(255, 22, 86, 40))
-$tickPen = New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(215, 255, 255, 255)), 2
-$font = New-Object System.Drawing.Font "Arial", 13, ([System.Drawing.FontStyle]::Bold)
-$wBrush = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(230, 255, 255, 255))
+$rg.Clear([System.Drawing.Color]::FromArgb(255, 226, 232, 240))
+$tickPen = New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(220, 71, 85, 105)), 2
+$font = New-Object System.Drawing.Font "Arial", 12, ([System.Drawing.FontStyle]::Bold)
+$dBrush = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(230, 30, 41, 59))
 for ($i = 0; $i -le 100; $i += 2) {
     $x = [int]($i * 1024.0 / 100.0)
-    $len = if ($i % 10 -eq 0) { 14 } else { 7 }
+    $len = if ($i % 10 -eq 0) { 12 } else { 6 }
     $rg.DrawLine($tickPen, $x, 0, $x, $len)
     $rg.DrawLine($tickPen, $x, 35, $x, 35 - $len)
 }
 $nums = @(10,20,30,40,50,40,30,20,10)
 for ($k = 0; $k -lt $nums.Count; $k++) {
     $nx = [int](($k + 1) * 1024.0 / 10.0) - 12
-    $rg.DrawString("$($nums[$k])", $font, $wBrush, $nx, 8)
+    $rg.DrawString("$($nums[$k])", $font, $dBrush, $nx, 9)
 }
+$orPen = New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(255, 234, 88, 12)), 4
+$rg.DrawLine($orPen, 310, 0, 310, 36)
+$blBrush = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 3, 105, 161))
+$rg.FillPolygon($blBrush, @([System.Drawing.Point]::new(414, 18), [System.Drawing.Point]::new(428, 10), [System.Drawing.Point]::new(428, 26)))
 $ruler.Save("$uiDir/yardage_ruler.png", [System.Drawing.Imaging.ImageFormat]::Png)
-$font.Dispose(); $wBrush.Dispose(); $tickPen.Dispose(); $rg.Dispose(); $ruler.Dispose()
+$orPen.Dispose(); $blBrush.Dispose(); $font.Dispose(); $dBrush.Dispose(); $tickPen.Dispose(); $rg.Dispose(); $ruler.Dispose()
 
-# 1024x2048 3D Mowed Turf Texture
+# 1024x2048 3D Mowed Turf Texture (natural stadium grass contrast like S22)
 $turf = New-Object System.Drawing.Bitmap 1024, 2048
 $tg = [System.Drawing.Graphics]::FromImage($turf)
 $stripeH = 2048.0 / 24.0
 for ($s = 0; $s -lt 24; $s++) {
-    $col = if ($s % 2 -eq 0) { [System.Drawing.Color]::FromArgb(255, 28, 102, 42) } else { [System.Drawing.Color]::FromArgb(255, 36, 124, 52) }
+    $col = if ($s % 2 -eq 0) { [System.Drawing.Color]::FromArgb(255, 38, 108, 42) } else { [System.Drawing.Color]::FromArgb(255, 48, 126, 50) }
     $b = New-Object System.Drawing.SolidBrush $col
     $tg.FillRectangle($b, 0, [float]($s * $stripeH), 1024, [float]($stripeH + 1))
     $b.Dispose()
