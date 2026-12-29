@@ -45,6 +45,25 @@ def make_glb(gltf_dict, bin_data: bytearray) -> bytes:
     return bytes(out)
 
 
+def add_tapered_limb(pos_list, norm_list, uv_list, idx_list, jnt_list, wgt_list,
+                      cx, cy, cz, r_top, r_bot, height, bone_idx, segs=10):
+    base = len(pos_list)
+    hy = height * 0.5
+    for ring_i, (yy, rr) in enumerate([(cy + hy, r_top), (cy - hy, r_bot)]):
+        for s in range(segs + 1):
+            ang = 2.0 * math.pi * s / segs
+            nx, nz = math.cos(ang), math.sin(ang)
+            pos_list.append((cx + nx * rr, yy, cz + nz * rr))
+            norm_list.append((nx, 0.0, nz))
+            uv_list.append((s / segs, float(ring_i)))
+            jnt_list.append((bone_idx, 0, 0, 0))
+            wgt_list.append((1.0, 0.0, 0.0, 0.0))
+    for s in range(segs):
+        a = base + s
+        b = a + segs + 1
+        idx_list.extend([a, b, a + 1, a + 1, b, b + 1])
+
+
 def add_box(pos_list, norm_list, uv_list, idx_list, jnt_list, wgt_list,
             cx, cy, cz, sx, sy, sz, bone_idx, u_off=0.0, v_off=0.0, u_scale=1.0, v_scale=1.0):
     hx, hy, hz = sx * 0.5, sy * 0.5, sz * 0.5
@@ -154,31 +173,27 @@ def build_rigged_player_glb():
     p0, n0, uv0, i0, j0, w0 = empty_bufs()
     p1, n1, uv1, i1, j1, w1 = empty_bufs()
 
-    # Spine & Shoulder Pads (Material 0: Jersey)
+    # Spine & Contoured Shoulder Pads (Material 0: Jersey)
     bx, by, bz = world_pos[1]
-    add_box(p0, n0, uv0, i0, j0, w0, bx, by + 0.08, bz, 0.42, 0.42, 0.24, 1)         # Chest/Jersey
-    add_box(p0, n0, uv0, i0, j0, w0, bx, by + 0.26, bz, 0.62, 0.16, 0.28, 1)         # Broad Shoulder Pads
-    add_box(p0, n0, uv0, i0, j0, w0, world_pos[3][0], world_pos[3][1] - 0.08, 0.0, 0.14, 0.20, 0.14, 3)  # Left Sleeve
-    add_box(p0, n0, uv0, i0, j0, w0, world_pos[5][0], world_pos[5][1] - 0.08, 0.0, 0.14, 0.20, 0.14, 5)  # Right Sleeve
+    add_tapered_limb(p0, n0, uv0, i0, j0, w0, bx, by + 0.08, bz, 0.24, 0.17, 0.44, 1, segs=12) # Athletic V-taper torso
+    add_uv_sphere(p0, n0, uv0, i0, j0, w0, bx, by + 0.24, bz, 0.34, 0.11, 0.17, 1, segs=14, rings=6) # Curved shoulder pads
+    add_tapered_limb(p0, n0, uv0, i0, j0, w0, world_pos[3][0], world_pos[3][1] - 0.09, 0.0, 0.085, 0.07, 0.22, 3, segs=10)
+    add_tapered_limb(p0, n0, uv0, i0, j0, w0, world_pos[5][0], world_pos[5][1] - 0.09, 0.0, 0.085, 0.07, 0.22, 5, segs=10)
 
-    # Hips, Thighs, Shins, Forearms, Gloves, Helmet, Facemask (Material 1)
+    # Hips, Tapered Thighs, Calves, Forearms, Gloves, Glossy Helmet, Facemask (Material 1)
     rx, ry, rz = world_pos[0]
-    add_box(p1, n1, uv1, i1, j1, w1, rx, ry - 0.02, rz, 0.36, 0.20, 0.22, 0)         # Football Girdle / Waist
-    # Head + Helmet
+    add_tapered_limb(p1, n1, uv1, i1, j1, w1, rx, ry - 0.02, rz, 0.19, 0.17, 0.22, 0, segs=12)
     hx, hy, hz = world_pos[2]
-    add_uv_sphere(p1, n1, uv1, i1, j1, w1, hx, hy + 0.14, hz, 0.16, 0.17, 0.17, 2)  # Helmet Dome
-    add_box(p1, n1, uv1, i1, j1, w1, hx, hy + 0.09, hz - 0.16, 0.18, 0.10, 0.06, 2)  # Facemask Cage (-Z forward)
-    # Forearms + Gloves
-    add_box(p1, n1, uv1, i1, j1, w1, world_pos[4][0], world_pos[4][1] - 0.12, 0.0, 0.10, 0.24, 0.10, 4)
-    add_box(p1, n1, uv1, i1, j1, w1, world_pos[6][0], world_pos[6][1] - 0.12, 0.0, 0.10, 0.24, 0.10, 6)
-    # Left & Right Thighs
-    add_box(p1, n1, uv1, i1, j1, w1, world_pos[7][0], world_pos[7][1] - 0.20, 0.0, 0.16, 0.38, 0.17, 7)
-    add_box(p1, n1, uv1, i1, j1, w1, world_pos[9][0], world_pos[9][1] - 0.20, 0.0, 0.16, 0.38, 0.17, 9)
-    # Left & Right Shins + Cleats
-    add_box(p1, n1, uv1, i1, j1, w1, world_pos[8][0], world_pos[8][1] - 0.20, 0.0, 0.12, 0.38, 0.12, 8)
-    add_box(p1, n1, uv1, i1, j1, w1, world_pos[8][0], world_pos[8][1] - 0.42, -0.05, 0.13, 0.08, 0.22, 8)
-    add_box(p1, n1, uv1, i1, j1, w1, world_pos[10][0], world_pos[10][1] - 0.20, 0.0, 0.12, 0.38, 0.12, 10)
-    add_box(p1, n1, uv1, i1, j1, w1, world_pos[10][0], world_pos[10][1] - 0.42, -0.05, 0.13, 0.08, 0.22, 10)
+    add_uv_sphere(p1, n1, uv1, i1, j1, w1, hx, hy + 0.14, hz, 0.165, 0.175, 0.175, 2, segs=16, rings=10)
+    add_box(p1, n1, uv1, i1, j1, w1, hx, hy + 0.09, hz - 0.165, 0.18, 0.09, 0.05, 2)
+    add_tapered_limb(p1, n1, uv1, i1, j1, w1, world_pos[4][0], world_pos[4][1] - 0.12, 0.0, 0.058, 0.048, 0.24, 4, segs=10)
+    add_tapered_limb(p1, n1, uv1, i1, j1, w1, world_pos[6][0], world_pos[6][1] - 0.12, 0.0, 0.058, 0.048, 0.24, 6, segs=10)
+    add_tapered_limb(p1, n1, uv1, i1, j1, w1, world_pos[7][0], world_pos[7][1] - 0.20, 0.0, 0.092, 0.068, 0.40, 7, segs=10)
+    add_tapered_limb(p1, n1, uv1, i1, j1, w1, world_pos[9][0], world_pos[9][1] - 0.20, 0.0, 0.092, 0.068, 0.40, 9, segs=10)
+    add_tapered_limb(p1, n1, uv1, i1, j1, w1, world_pos[8][0], world_pos[8][1] - 0.20, 0.0, 0.064, 0.048, 0.38, 8, segs=10)
+    add_box(p1, n1, uv1, i1, j1, w1, world_pos[8][0], world_pos[8][1] - 0.42, -0.05, 0.12, 0.08, 0.22, 8)
+    add_tapered_limb(p1, n1, uv1, i1, j1, w1, world_pos[10][0], world_pos[10][1] - 0.20, 0.0, 0.064, 0.048, 0.38, 10, segs=10)
+    add_box(p1, n1, uv1, i1, j1, w1, world_pos[10][0], world_pos[10][1] - 0.42, -0.05, 0.12, 0.08, 0.22, 10)
 
     bin_data = bytearray()
     buffer_views = []
@@ -428,18 +443,19 @@ def build_stadium_glb():
     # Material 1: Bright NFL Yellow Goalposts
     # Material 2: Glowing Stadium Floodlight Banks & Jumbotron
 
-    # East & West 2-Tier Stadium Bowls (Field spans x: -27..27, z: -60..60)
+    # East & West 3-Tier Stepped Stadium Bowls (Field spans x: -27..27, z: -60..60)
     for side in (-1, 1):
-        add_box(p0, n0, uv0, i0, j0, w0, side * 36.0, 5.0, 0.0, 14.0, 10.0, 134.0, 0)
-        add_box(p0, n0, uv0, i0, j0, w0, side * 48.0, 14.0, 0.0, 16.0, 16.0, 136.0, 0)
-        # Padded Sideline Wall
+        add_box(p0, n0, uv0, i0, j0, w0, side * 34.0, 3.0, 0.0, 8.0, 6.0, 134.0, 0)
+        add_box(p0, n0, uv0, i0, j0, w0, side * 42.0, 8.0, 0.0, 10.0, 10.0, 138.0, 0)
+        add_box(p0, n0, uv0, i0, j0, w0, side * 52.0, 14.5, 0.0, 12.0, 14.0, 142.0, 0)
         add_box(p0, n0, uv0, i0, j0, w0, side * 29.0, 0.8, 0.0, 0.8, 1.6, 124.0, 0)
-        # Team Bench
         add_box(p0, n0, uv0, i0, j0, w0, side * 27.6, 0.4, 0.0, 0.9, 0.6, 18.0, 0)
 
-    # North & South Endzone Stands
-    for end_z in (-72.0, 72.0):
-        add_box(p0, n0, uv0, i0, j0, w0, 0.0, 6.0, end_z, 86.0, 12.0, 16.0, 0)
+    # North & South Stepped Endzone Stands
+    for end_z in (-69.0, 69.0):
+        s_z = 1.0 if end_z > 0 else -1.0
+        add_box(p0, n0, uv0, i0, j0, w0, 0.0, 3.5, end_z, 86.0, 7.0, 10.0, 0)
+        add_box(p0, n0, uv0, i0, j0, w0, 0.0, 9.5, end_z + s_z * 9.0, 94.0, 12.0, 12.0, 0)
 
     # North & South Y-Shaped Yellow NFL Field Goalposts (z = -60 and +60)
     for gz in (-60.0, 60.0):

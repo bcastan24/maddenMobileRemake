@@ -4,6 +4,7 @@ signal phase_changed(new_phase: String)
 signal banner_triggered(text_str: String, is_danger: bool)
 signal game_ended(won: bool)
 signal projected_receivers_updated(map: Dictionary)
+signal player_names_projected(entries: Array)
 
 var mode_kind: String = "liveEvent" # liveEvent | h2h | season | lvl
 var event_def: Dictionary = {}
@@ -132,15 +133,15 @@ func _build_environment_and_lights() -> void:
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 0.65
+	env.ambient_light_energy = 0.85
 	env.glow_enabled = true
 	env.glow_intensity = 0.45
 	we.environment = env
 	add_child(we)
 
 	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-52, 28, 0)
-	sun.light_energy = 1.6
+	sun.rotation_degrees = Vector3(-48, 165, 0)
+	sun.light_energy = 1.85
 	sun.shadow_enabled = true
 	add_child(sun)
 
@@ -154,9 +155,9 @@ func _build_environment_and_lights() -> void:
 			add_child(l)
 
 	_cam = Camera3D.new()
-	_cam.fov = 52.0
-	_cam.position = Vector3(0, 14, -ball_yardline + 60.0 + 18.0)
-	_cam.rotation_degrees = Vector3(-30, 0, 0)
+	_cam.fov = 58.0
+	_cam.position = Vector3(0, 9.4, -ball_yardline + 60.0 + 12.5)
+	_cam.rotation_degrees = Vector3(-23.5, 0, 0)
 	_cam.current = true
 	add_child(_cam)
 
@@ -168,8 +169,10 @@ func _build_stadium_and_turf() -> void:
 		if crowd_tex:
 			var cmat := StandardMaterial3D.new()
 			cmat.albedo_texture = crowd_tex
-			cmat.uv1_scale = Vector3(12, 4, 12)
-			cmat.roughness = 0.85
+			cmat.albedo_color = Color(0.68, 0.72, 0.78)
+			cmat.uv1_scale = Vector3(5, 2, 5)
+			cmat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+			cmat.roughness = 0.88
 			for ch in stad.find_children("*", "MeshInstance3D", true, false):
 				var mi := ch as MeshInstance3D
 				if mi.mesh and mi.mesh.get_surface_count() > 0:
@@ -187,10 +190,10 @@ func _build_stadium_and_turf() -> void:
 	turf_mi.mesh = pm
 	add_child(turf_mi)
 
-	# Painted Team Endzones
+	# Painted Team Endzones & Yellow Field Goalposts
 	for side_cfg in [
-		{"z": 55.0, "hex": user_team.get("primaryHex", "#E31837")},
-		{"z": -55.0, "hex": cpu_team.get("primaryHex", "#00338D")},
+		{"z": 55.0, "gp_z": 60.0, "hex": user_team.get("primaryHex", "#E31837")},
+		{"z": -55.0, "gp_z": -60.0, "hex": cpu_team.get("primaryHex", "#00338D")},
 	]:
 		var ez := MeshInstance3D.new()
 		var ep := PlaneMesh.new()
@@ -204,6 +207,8 @@ func _build_stadium_and_turf() -> void:
 		ez.mesh = ep
 		ez.position = Vector3(0, 0.02, side_cfg["z"])
 		add_child(ez)
+
+		_spawn_goalpost(Vector3(0, 0, side_cfg["gp_z"]))
 
 	_los_bar = _make_field_bar(Color("#38BDF8"), 0.25)
 	_fd_bar = _make_field_bar(Color("#FACC15"), 0.25)
@@ -266,9 +271,10 @@ func _make_ring(col: Color, rad: float) -> MeshInstance3D:
 func _world_pos(x: float, y: float, height: float = 0.0) -> Vector3:
 	return Vector3(x, height, 50.0 - y)
 
-func select_play(play: Dictionary, enter_presnap: bool = true) -> void:
+func select_play(play: Dictionary, enter_presnap: bool = true, keep_flip: bool = false) -> void:
 	selected_play = play
-	play_flipped = false
+	if not keep_flip:
+		play_flipped = false
 	was_countered = false
 	_setup_formation(play)
 	if not enter_presnap:
@@ -614,6 +620,8 @@ func _simulate_cpu_or_end_drive() -> void:
 
 func _sync_3d_visuals(delta: float) -> void:
 	var rec_map := {}
+	var name_entries: Array = []
+	_carrier_ring.visible = false
 	for p in players_state:
 		var node: Node3D = _player_nodes.get(p["id"])
 		if not node: continue
@@ -641,10 +649,23 @@ func _sync_3d_visuals(delta: float) -> void:
 		if p["isOffense"] and p["role"] in ["WR1", "WR2", "TE", "HB", "FB"] and _cam:
 			var wpos := _world_pos(p["x"], p["y"], 2.35)
 			if not _cam.is_position_behind(wpos):
-				rec_map[p["role"]] = _cam.unproject_position(wpos)
+				rec_map[p["role"]] = {
+					"pos": _cam.unproject_position(wpos),
+					"open": bool(p.get("isOpen", false)),
+					"name": str(p.get("displayName", p["role"])),
+				}
+		if p["isOffense"] and p["role"] in ["QB", "WR1", "WR2", "TE", "HB", "FB"] and _cam:
+			var feet_pos := _world_pos(p["x"], p["y"], -0.15)
+			if not _cam.is_position_behind(feet_pos):
+				name_entries.append({
+					"pos": _cam.unproject_position(feet_pos),
+					"name": str(p.get("displayName", p["role"])),
+					"hasBall": bool(p.get("hasBall", false)),
+				})
 
 	if phase in ["liveQB", "preSnap"]:
 		projected_receivers_updated.emit(rec_map)
+	player_names_projected.emit(name_entries)
 
 	_ball_node.position = _world_pos(ball_state["x"], ball_state["y"], ball_state["z"])
 	if phase == "ballInAir":
@@ -660,9 +681,9 @@ func _sync_3d_visuals(delta: float) -> void:
 	if _cam:
 		var sx := (randf() - 0.5) * _cam_shake * 0.9
 		var sy := (randf() - 0.5) * _cam_shake * 0.9
-		var cam_tgt := Vector3(float(ball_state["x"]) * 0.42 + sx, (15.5 if wide_camera else 12.0) + sy, (50.0 - float(ball_state["y"])) + (18.0 if wide_camera else 14.0))
+		var cam_tgt := Vector3(float(ball_state["x"]) * 0.42 + sx, (9.4 if wide_camera else 7.4) + sy, (50.0 - float(ball_state["y"])) + (12.5 if wide_camera else 9.8))
 		_cam.position = _cam.position.lerp(cam_tgt, 0.14)
-		_cam.rotation_degrees = Vector3(-31.0, 0.0, 0.0)
+		_cam.rotation_degrees = Vector3(-23.5, 0.0, 0.0)
 
 func _setup_formation(play: Dictionary) -> void:
 	for k in _player_nodes.keys():
@@ -724,6 +745,19 @@ func _setup_formation(play: Dictionary) -> void:
 			pnode.position = _world_pos(sp[3], sp[4], 0.0)
 			pnode.rotation.y = PI if sp[2] else 0.0
 			_tint_player_node(pnode, user_team if sp[2] else cpu_team)
+			var shad := MeshInstance3D.new()
+			var scm := CylinderMesh.new()
+			scm.top_radius = 0.54
+			scm.bottom_radius = 0.54
+			scm.height = 0.02
+			var smat := StandardMaterial3D.new()
+			smat.albedo_color = Color(0.0, 0.0, 0.0, 0.44)
+			smat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			smat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			scm.material = smat
+			shad.mesh = scm
+			shad.position = Vector3(0.0, 0.015, 0.0)
+			pnode.add_child(shad)
 			add_child(pnode)
 			_player_nodes[sp[0]] = pnode
 
@@ -785,3 +819,26 @@ func _find_ball_carrier() -> Dictionary:
 	for p in players_state:
 		if p["hasBall"]: return p
 	return {}
+
+func _spawn_goalpost(base_pos: Vector3) -> void:
+	var gp := Node3D.new()
+	gp.position = base_pos
+	var ym := StandardMaterial3D.new()
+	ym.albedo_color = Color("#FACC15")
+	ym.metallic = 0.3
+	ym.roughness = 0.35
+	var segs := [
+		[Vector3(0, 1.5, 0), Vector3(0.14, 3.0, 0.14)],
+		[Vector3(0, 3.0, 0), Vector3(5.6, 0.12, 0.12)],
+		[Vector3(-2.8, 6.2, 0), Vector3(0.11, 6.4, 0.11)],
+		[Vector3(2.8, 6.2, 0), Vector3(0.11, 6.4, 0.11)],
+	]
+	for s in segs:
+		var mi := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = s[1]
+		bm.material = ym
+		mi.mesh = bm
+		mi.position = s[0]
+		gp.add_child(mi)
+	add_child(gp)

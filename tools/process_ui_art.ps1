@@ -250,6 +250,22 @@ for ($y10 = 10; $y10 -le 90; $y10 += 10) {
     $tg.DrawString($lbl, $yFont, $yBrush, 95, $ny)
     $tg.DrawString($lbl, $yFont, $yBrush, 865, $ny)
 }
+# Midfield 50-yard Gridiron Crest Shield
+$midPen = New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(230, 248, 250, 252)), 6
+$midFill = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(215, 16, 48, 108))
+$midPts = @(
+  [System.Drawing.Point]::new(452, 956), [System.Drawing.Point]::new(572, 956),
+  [System.Drawing.Point]::new(572, 1034), [System.Drawing.Point]::new(512, 1096),
+  [System.Drawing.Point]::new(452, 1034)
+)
+$tg.FillPolygon($midFill, $midPts)
+$tg.DrawPolygon($midPen, $midPts)
+$midFnt = New-Object System.Drawing.Font "Impact", 32, ([System.Drawing.FontStyle]::Bold)
+$sfMid = New-Object System.Drawing.StringFormat
+$sfMid.Alignment = [System.Drawing.StringAlignment]::Center
+$sfMid.LineAlignment = [System.Drawing.StringAlignment]::Center
+$tg.DrawString("NFL", $midFnt, $yBrush, [System.Drawing.RectangleF]::new(452, 960, 120, 120), $sfMid)
+$midFnt.Dispose(); $midFill.Dispose(); $midPen.Dispose(); $sfMid.Dispose()
 $turf.Save("$texDir/field_turf_2k.png", [System.Drawing.Imaging.ImageFormat]::Png)
 $yFont.Dispose(); $yBrush.Dispose(); $linePen.Dispose(); $tg.Dispose(); $turf.Dispose()
 Write-Output "All cropped card frames, packs, 9-slice chrome, yardage ruler, and 2K turf texture saved."

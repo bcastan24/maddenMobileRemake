@@ -60,11 +60,12 @@ func _capture_visual_shots() -> void:
 	await get_tree().process_frame
 	get_viewport().get_texture().get_image().save_png(out_dir + "/01_splash.png")
 
-	# Complete onboarding and capture Live Events, Lineup, Store, Playcall, and 3D Gameplay
+	# Complete onboarding and capture Live Events, Lineup, Store, Pack Reveal, Playcall, and 3D Gameplay
 	GameStore.sign_in("Guest")
 	GameStore.set_display_name("MM16_CHAMP")
 	GameStore.select_favorite_team("KC")
 	GameStore.profile["onboardingStep"] = "complete"
+	GameStore.profile["coins"] = 250000
 	GameStore.state_changed.emit()
 	await get_tree().process_frame
 	await get_tree().process_frame
@@ -80,15 +81,35 @@ func _capture_visual_shots() -> void:
 	await get_tree().process_frame
 	get_viewport().get_texture().get_image().save_png(out_dir + "/04_store.png")
 
+	var pulled := GameStore.open_pack("pack_legends", false)
+	if not pulled.is_empty():
+		_show_pack_reveal("LEGENDS PACK", pulled)
+		await get_tree().process_frame
+		# Reveal all cards inside overlay for screenshot inspection
+		for h in _pack_overlay.find_children("*", "Control", true, false):
+			if h.get_child_count() == 2 and h.get_child(1) is Button and h.get_child(1).text.begins_with("TAP"):
+				h.get_child(0).visible = true
+				h.get_child(1).visible = false
+		await get_tree().process_frame
+		get_viewport().get_texture().get_image().save_png(out_dir + "/07_pack_reveal.png")
+		_pack_overlay.visible = false
+
 	_launch_3d_match({"kind": "liveEvent", "event": GameStore.live_events[1]})
 	await get_tree().process_frame
 	await get_tree().process_frame
 	get_viewport().get_texture().get_image().save_png(out_dir + "/05_3d_playcall.png")
 
-	_active_gameplay.select_play(GameStore.plays[3], true)
+	var hud := _active_gameplay.get_node("GameplayHUDLayer/GameplayOverlay")
+	hud.set_playcall_mode("Play Type")
+	await get_tree().process_frame
+	get_viewport().get_texture().get_image().save_png(out_dir + "/08_playcall_types.png")
+
+	var pass_plays := GameStore.plays.filter(func(p): return p.get("shortTag", "") == "PASS")
+	var chosen_play: Dictionary = pass_plays[0] if not pass_plays.is_empty() else GameStore.plays[0]
+	_active_gameplay.select_play(chosen_play, true)
 	await get_tree().process_frame
 	_active_gameplay.snap_ball()
-	await get_tree().create_timer(0.45).timeout
+	await get_tree().create_timer(0.55).timeout
 	get_viewport().get_texture().get_image().save_png(out_dir + "/06_3d_gameplay.png")
 	_active_gameplay.queue_free()
 	get_tree().quit()
@@ -247,7 +268,20 @@ func _toggle_drawer(open: bool) -> void:
 	_drawer_panel.visible = open
 	if open:
 		for c in _drawer_panel.get_children(): c.queue_free()
-		var sc := ScrollContainer.new(); sc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		var wrap := VBoxContainer.new(); wrap.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); wrap.add_theme_constant_override("separation", 0)
+		# S03 Header Block: Team Crest + OVR Box + Name + Level/XP
+		var hdr := PanelContainer.new()
+		hdr.add_theme_stylebox_override("panel", ThemeFactory.make_flat(ThemeFactory.C_SURFACE_RAISED, ThemeFactory.C_BORDER, 1, 0))
+		var hh := HBoxContainer.new(); hh.add_theme_constant_override("separation", 8)
+		var cr := TextureRect.new(); cr.texture = ThemeFactory.get_tex("res://assets/teams/%s.png" % GameStore.profile.get("favoriteTeam", "KC"))
+		cr.custom_minimum_size = Vector2(34, 34); cr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; cr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		hh.add_child(cr)
+		var hv := VBoxContainer.new(); hv.add_theme_constant_override("separation", 0)
+		hv.add_child(ThemeFactory.make_label("%s  ·  %d OVR" % [GameStore.profile.get("displayName", "COACH"), int(GameStore.computed_ovr.get("team", 61))], 12, Color.WHITE))
+		hv.add_child(ThemeFactory.make_label("LV %d  (%d/%d XP)" % [int(GameStore.profile.get("level", 1)), int(GameStore.profile.get("xp", 0)), int(GameStore.profile.get("level", 1)) * 250 + 250], 10, ThemeFactory.C_SUCCESS_TEXT))
+		hh.add_child(hv); hdr.add_child(hh); wrap.add_child(hdr)
+
+		var sc := ScrollContainer.new(); sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		var dv := VBoxContainer.new(); dv.size_flags_horizontal = Control.SIZE_EXPAND_FILL; dv.add_theme_constant_override("separation", 2)
 		for r in ROUTES:
 			var is_act: bool = (r[0] == _active_route)
@@ -258,7 +292,7 @@ func _toggle_drawer(open: bool) -> void:
 				stripe.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE); b.add_child(stripe)
 			b.pressed.connect(func(): _navigate(r[0]))
 			dv.add_child(b)
-		sc.add_child(dv); _drawer_panel.add_child(sc)
+		sc.add_child(dv); wrap.add_child(sc); _drawer_panel.add_child(wrap)
 
 func _show_pack_reveal(title: String, items: Array) -> void:
 	for c in _pack_overlay.get_children(): c.queue_free()

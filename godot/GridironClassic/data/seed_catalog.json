@@ -6529,6 +6529,39 @@
   ],
   "plays": [
     {
+      "id": "play_hb_blast",
+      "formation": "I Form Pro",
+      "name": "HB Blast",
+      "category": "Run",
+      "shortTag": "RUN",
+      "isSuggested": true,
+      "primaryTarget": "HB",
+      "routes": {
+        "HB": [
+          [
+            0,
+            2
+          ],
+          [
+            1,
+            14
+          ]
+        ],
+        "WR1": [
+          [
+            0,
+            10
+          ]
+        ],
+        "WR2": [
+          [
+            0,
+            10
+          ]
+        ]
+      }
+    },
+    {
       "id": "play_fb_dive",
       "formation": "I Form Pro",
       "name": "FB Dive",
@@ -6543,20 +6576,86 @@
             2
           ],
           [
-            0.5,
-            14
+            -0.5,
+            11
           ]
         ],
         "WR1": [
           [
             0,
-            10
+            9
           ]
         ],
         "WR2": [
           [
             0,
-            10
+            9
+          ]
+        ]
+      }
+    },
+    {
+      "id": "play_hb_dive_wk",
+      "formation": "Singleback Ace",
+      "name": "HB Dive Weak",
+      "category": "Run",
+      "shortTag": "RUN",
+      "isSuggested": false,
+      "primaryTarget": "HB",
+      "routes": {
+        "HB": [
+          [
+            -2,
+            2
+          ],
+          [
+            -3,
+            13
+          ]
+        ],
+        "WR1": [
+          [
+            -1,
+            9
+          ]
+        ],
+        "TE": [
+          [
+            2,
+            7
+          ]
+        ]
+      }
+    },
+    {
+      "id": "play_hb_slam",
+      "formation": "Singleback Bunch",
+      "name": "HB Slam",
+      "category": "Run",
+      "shortTag": "RUN",
+      "isSuggested": false,
+      "primaryTarget": "HB",
+      "routes": {
+        "HB": [
+          [
+            2,
+            2
+          ],
+          [
+            3,
+            13
+          ]
+        ],
+        "WR1": [
+          [
+            0,
+            11
+          ]
+        ],
+        "WR2": [
+          [
+            0,
+            11
           ]
         ]
       }
@@ -6623,6 +6722,78 @@
           [
             0,
             12
+          ]
+        ]
+      }
+    },
+    {
+      "id": "play_hb_pitch",
+      "formation": "Strong I",
+      "name": "Strong Toss",
+      "category": "Run",
+      "shortTag": "RUN",
+      "isSuggested": false,
+      "primaryTarget": "HB",
+      "routes": {
+        "HB": [
+          [
+            -9,
+            1
+          ],
+          [
+            -13,
+            16
+          ]
+        ],
+        "WR1": [
+          [
+            -3,
+            9
+          ]
+        ],
+        "WR2": [
+          [
+            2,
+            9
+          ]
+        ]
+      }
+    },
+    {
+      "id": "play_qb_draw",
+      "formation": "Shotgun Spread",
+      "name": "HB Inside Zone",
+      "category": "Run",
+      "shortTag": "RUN",
+      "isSuggested": false,
+      "primaryTarget": "HB",
+      "routes": {
+        "HB": [
+          [
+            2,
+            3
+          ],
+          [
+            0,
+            14
+          ]
+        ],
+        "WR1": [
+          [
+            0,
+            12
+          ]
+        ],
+        "WR2": [
+          [
+            0,
+            12
+          ]
+        ],
+        "TE": [
+          [
+            4,
+            9
           ]
         ]
       }
@@ -6718,48 +6889,294 @@
       }
     },
     {
-      "id": "play_slot_in_drag",
-      "formation": "Singleback Bunch",
-      "name": "Slot In Drag",
+      "id": "play_spot",
+      "formation": "Shotgun Spread",
+      "name": "Bunch Spot",
       "category": "Short Pass",
       "shortTag": "PASS",
       "isSuggested": false,
       "primaryTarget": "WR2",
       "routes": {
+        "WR2": [
+          [
+            0,
+            6
+          ],
+          [
+            -5,
+            8
+          ]
+        ],
         "WR1": [
+          [
+            0,
+            14
+          ]
+        ],
+        "TE": [
+          [
+            5,
+            3
+          ],
+          [
+            11,
+            3
+          ]
+        ],
+        "HB": [
+          [
+            -6,
+            2
+          ],
+          [
+            -10,
+            5
+          ]
+        ]
+      }
+    },
+    {
+      "id": "play_fl_drag",
+      "formation": "Singleback Ace",
+      "name": "FL Drag",
+      "category": "Short Pass",
+      "shortTag": "PASS",
+      "isSuggested": true,
+      "primaryTarget": "WR2",
+      "routes": {
+        "WR2": [
           [
             0,
             3
           ],
           [
-            15,
+            -16,
+            5
+          ]
+        ],
+        "WR1": [
+          [
+            0,
+            15
+          ]
+        ],
+        "TE": [
+          [
+            0,
+            9
+          ],
+          [
+            7,
+            13
+          ]
+        ],
+        "HB": [
+          [
+            5,
+            3
+          ]
+        ]
+      }
+    },
+    {
+      "id": "play_motion_shallow",
+      "formation": "Shotgun Spread",
+      "name": "Motion Y Shallow",
+      "category": "Short Pass",
+      "shortTag": "PASS",
+      "isSuggested": false,
+      "primaryTarget": "TE",
+      "routes": {
+        "TE": [
+          [
+            -14,
+            4
+          ]
+        ],
+        "WR1": [
+          [
+            0,
+            12
+          ],
+          [
+            6,
+            18
+          ]
+        ],
+        "WR2": [
+          [
+            0,
+            8
+          ],
+          [
+            -6,
+            8
+          ]
+        ],
+        "HB": [
+          [
+            6,
+            4
+          ]
+        ]
+      }
+    },
+    {
+      "id": "play_smash",
+      "formation": "I Form Pro",
+      "name": "Smash",
+      "category": "Short Pass",
+      "shortTag": "PASS",
+      "isSuggested": false,
+      "primaryTarget": "TE",
+      "routes": {
+        "WR1": [
+          [
+            0,
+            6
+          ]
+        ],
+        "TE": [
+          [
+            0,
+            10
+          ],
+          [
+            8,
+            17
+          ]
+        ],
+        "WR2": [
+          [
+            0,
+            6
+          ]
+        ],
+        "HB": [
+          [
+            -5,
+            4
+          ]
+        ]
+      }
+    },
+    {
+      "id": "play_curl_flats",
+      "formation": "Singleback Ace",
+      "name": "Curl Flats",
+      "category": "Short Pass",
+      "shortTag": "PASS",
+      "isSuggested": false,
+      "primaryTarget": "WR1",
+      "routes": {
+        "WR1": [
+          [
+            0,
+            10
+          ],
+          [
+            2,
+            8
+          ]
+        ],
+        "WR2": [
+          [
+            0,
+            10
+          ],
+          [
+            -2,
+            8
+          ]
+        ],
+        "TE": [
+          [
+            8,
+            3
+          ]
+        ],
+        "HB": [
+          [
+            -7,
+            3
+          ]
+        ]
+      }
+    },
+    {
+      "id": "play_quick_out",
+      "formation": "Shotgun Trips",
+      "name": "Quick Outs",
+      "category": "Short Pass",
+      "shortTag": "PASS",
+      "isSuggested": false,
+      "primaryTarget": "WR1",
+      "routes": {
+        "WR1": [
+          [
+            0,
+            5
+          ],
+          [
+            -7,
             5
           ]
         ],
         "WR2": [
           [
             0,
-            9
+            5
           ],
           [
-            -12,
-            10
+            7,
+            5
           ]
         ],
         "TE": [
           [
             0,
-            12
-          ],
-          [
-            8,
-            18
+            11
           ]
         ],
         "HB": [
           [
-            5,
-            5
+            4,
+            3
+          ]
+        ]
+      }
+    },
+    {
+      "id": "play_hail_mary",
+      "formation": "Shotgun Spread",
+      "name": "Hail Mary",
+      "category": "Long Pass",
+      "shortTag": "PASS",
+      "isSuggested": false,
+      "primaryTarget": "WR1",
+      "routes": {
+        "WR1": [
+          [
+            0,
+            32
+          ]
+        ],
+        "WR2": [
+          [
+            0,
+            32
+          ]
+        ],
+        "TE": [
+          [
+            -2,
+            28
+          ]
+        ],
+        "HB": [
+          [
+            4,
+            8
           ]
         ]
       }
@@ -6808,41 +7225,6 @@
       }
     },
     {
-      "id": "play_hail_mary",
-      "formation": "Shotgun Spread",
-      "name": "Hail Mary",
-      "category": "Long Pass",
-      "shortTag": "PASS",
-      "isSuggested": false,
-      "primaryTarget": "WR1",
-      "routes": {
-        "WR1": [
-          [
-            0,
-            32
-          ]
-        ],
-        "WR2": [
-          [
-            0,
-            32
-          ]
-        ],
-        "TE": [
-          [
-            -2,
-            28
-          ]
-        ],
-        "HB": [
-          [
-            4,
-            8
-          ]
-        ]
-      }
-    },
-    {
       "id": "play_te_corner",
       "formation": "Singleback Ace",
       "name": "TE Corner",
@@ -6875,6 +7257,229 @@
           [
             10,
             20
+          ]
+        ],
+        "HB": [
+          [
+            -4,
+            3
+          ]
+        ]
+      }
+    },
+    {
+      "id": "play_hb_angle",
+      "formation": "Shotgun Trips",
+      "name": "HB Angle",
+      "category": "Long Pass",
+      "shortTag": "PASS",
+      "isSuggested": true,
+      "primaryTarget": "HB",
+      "routes": {
+        "HB": [
+          [
+            -5,
+            3
+          ],
+          [
+            6,
+            12
+          ]
+        ],
+        "WR1": [
+          [
+            0,
+            20
+          ]
+        ],
+        "WR2": [
+          [
+            0,
+            14
+          ],
+          [
+            -8,
+            20
+          ]
+        ],
+        "TE": [
+          [
+            0,
+            8
+          ],
+          [
+            8,
+            8
+          ]
+        ]
+      }
+    },
+    {
+      "id": "play_double_hitch",
+      "formation": "Singleback Bunch",
+      "name": "Double Hitch",
+      "category": "Long Pass",
+      "shortTag": "PASS",
+      "isSuggested": false,
+      "primaryTarget": "WR1",
+      "routes": {
+        "WR1": [
+          [
+            0,
+            14
+          ],
+          [
+            3,
+            12
+          ]
+        ],
+        "WR2": [
+          [
+            0,
+            14
+          ],
+          [
+            -3,
+            12
+          ]
+        ],
+        "TE": [
+          [
+            0,
+            18
+          ],
+          [
+            8,
+            24
+          ]
+        ],
+        "HB": [
+          [
+            6,
+            5
+          ]
+        ]
+      }
+    },
+    {
+      "id": "play_slot_in_drag",
+      "formation": "Singleback Bunch",
+      "name": "Slot In Drag",
+      "category": "Long Pass",
+      "shortTag": "PASS",
+      "isSuggested": false,
+      "primaryTarget": "WR2",
+      "routes": {
+        "WR1": [
+          [
+            0,
+            3
+          ],
+          [
+            15,
+            5
+          ]
+        ],
+        "WR2": [
+          [
+            0,
+            9
+          ],
+          [
+            -12,
+            10
+          ]
+        ],
+        "TE": [
+          [
+            0,
+            12
+          ],
+          [
+            8,
+            18
+          ]
+        ],
+        "HB": [
+          [
+            5,
+            5
+          ]
+        ]
+      }
+    },
+    {
+      "id": "play_four_verts",
+      "formation": "Shotgun Spread",
+      "name": "Four Verticals",
+      "category": "Long Pass",
+      "shortTag": "PASS",
+      "isSuggested": false,
+      "primaryTarget": "TE",
+      "routes": {
+        "WR1": [
+          [
+            0,
+            28
+          ]
+        ],
+        "WR2": [
+          [
+            0,
+            28
+          ]
+        ],
+        "TE": [
+          [
+            -2,
+            26
+          ]
+        ],
+        "HB": [
+          [
+            -6,
+            4
+          ],
+          [
+            -6,
+            14
+          ]
+        ]
+      }
+    },
+    {
+      "id": "play_deep_attack",
+      "formation": "I Form Pro",
+      "name": "Deep Attack",
+      "category": "Long Pass",
+      "shortTag": "PASS",
+      "isSuggested": false,
+      "primaryTarget": "WR1",
+      "routes": {
+        "WR1": [
+          [
+            0,
+            10
+          ],
+          [
+            10,
+            24
+          ]
+        ],
+        "WR2": [
+          [
+            0,
+            22
+          ]
+        ],
+        "TE": [
+          [
+            0,
+            6
+          ],
+          [
+            10,
+            6
           ]
         ],
         "HB": [
@@ -6972,6 +7577,166 @@
       }
     },
     {
+      "id": "play_pa_te_corner",
+      "formation": "Strong I",
+      "name": "PA TE Corner",
+      "category": "Play Action",
+      "shortTag": "PASS",
+      "isSuggested": false,
+      "primaryTarget": "TE",
+      "routes": {
+        "TE": [
+          [
+            0,
+            9
+          ],
+          [
+            10,
+            19
+          ]
+        ],
+        "WR1": [
+          [
+            0,
+            22
+          ]
+        ],
+        "WR2": [
+          [
+            -8,
+            12
+          ]
+        ],
+        "HB": [
+          [
+            2,
+            2
+          ]
+        ]
+      }
+    },
+    {
+      "id": "play_pa_all_go",
+      "formation": "I Form Pro",
+      "name": "PA All Go",
+      "category": "Play Action",
+      "shortTag": "PASS",
+      "isSuggested": false,
+      "primaryTarget": "WR1",
+      "routes": {
+        "WR1": [
+          [
+            0,
+            28
+          ]
+        ],
+        "WR2": [
+          [
+            0,
+            28
+          ]
+        ],
+        "TE": [
+          [
+            0,
+            24
+          ]
+        ],
+        "HB": [
+          [
+            -4,
+            2
+          ]
+        ]
+      }
+    },
+    {
+      "id": "play_pa_boot",
+      "formation": "Strong I",
+      "name": "PA Boot Over",
+      "category": "Play Action",
+      "shortTag": "PASS",
+      "isSuggested": false,
+      "primaryTarget": "WR2",
+      "routes": {
+        "WR1": [
+          [
+            0,
+            6
+          ],
+          [
+            14,
+            12
+          ]
+        ],
+        "WR2": [
+          [
+            0,
+            12
+          ],
+          [
+            -14,
+            20
+          ]
+        ],
+        "TE": [
+          [
+            8,
+            4
+          ]
+        ],
+        "HB": [
+          [
+            -3,
+            2
+          ]
+        ]
+      }
+    },
+    {
+      "id": "play_pa_post",
+      "formation": "Singleback Ace",
+      "name": "PA Deep Post",
+      "category": "Play Action",
+      "shortTag": "PASS",
+      "isSuggested": false,
+      "primaryTarget": "WR1",
+      "routes": {
+        "WR1": [
+          [
+            0,
+            12
+          ],
+          [
+            10,
+            26
+          ]
+        ],
+        "WR2": [
+          [
+            0,
+            8
+          ],
+          [
+            -8,
+            8
+          ]
+        ],
+        "TE": [
+          [
+            0,
+            18
+          ]
+        ],
+        "HB": [
+          [
+            4,
+            3
+          ]
+        ]
+      }
+    },
+    {
       "id": "play_fg",
       "formation": "Field Goal",
       "name": "Field Goal",
@@ -6982,6 +7747,33 @@
       "routes": {}
     },
     {
+      "id": "play_fake_fg",
+      "formation": "Field Goal",
+      "name": "Fake FG Pass",
+      "category": "Special Teams",
+      "shortTag": "ST",
+      "isSuggested": false,
+      "primaryTarget": "TE",
+      "routes": {
+        "TE": [
+          [
+            0,
+            6
+          ],
+          [
+            6,
+            12
+          ]
+        ],
+        "WR1": [
+          [
+            0,
+            12
+          ]
+        ]
+      }
+    },
+    {
       "id": "play_punt",
       "formation": "Punt",
       "name": "Punt",
@@ -6990,6 +7782,27 @@
       "isSuggested": false,
       "primaryTarget": "P",
       "routes": {}
+    },
+    {
+      "id": "play_fake_punt",
+      "formation": "Punt",
+      "name": "Fake Punt Run",
+      "category": "Special Teams",
+      "shortTag": "ST",
+      "isSuggested": false,
+      "primaryTarget": "HB",
+      "routes": {
+        "HB": [
+          [
+            4,
+            2
+          ],
+          [
+            8,
+            12
+          ]
+        ]
+      }
     }
   ],
   "achievements": [

@@ -95,13 +95,14 @@ func _refresh_lineup() -> void:
 		c.queue_free()
 
 	if _unit == "offense":
-		_add_slot_row(["WR1", "TE", "QB", "HB", "FB_FLEX", "WR2", "WR_TE_FLEX"], Vector2(88, 122))
-		_add_slot_row(["OT1", "OG1", "C", "OG2", "OT2"], Vector2(88, 122))
+		# Exact S07b Staggered Offense Layout: Top Row = WR1 | OT-OG-C-OG-OT | WR2 ; Bottom Row = FLEX(WR/TE) | HB | raised QB | FLEX(HB/FB) | TE
+		_add_slot_row([["WR1", 12], ["OT1", 0], ["OG1", 0], ["C", 0], ["OG2", 0], ["OT2", 0], ["WR2", 12]], Vector2(96, 134))
+		_add_slot_row([["WR_TE_FLEX", 4], ["HB", 10], ["QB", -10], ["FB_FLEX", 10], ["TE", 4]], Vector2(96, 134))
 	elif _unit == "defense":
-		_add_slot_row(["CB1", "FS", "MLB1", "MLB_FLEX", "SS", "CB2", "NICKEL", "DIME"], Vector2(82, 114))
-		_add_slot_row(["DE1", "DT1", "OLB1", "OLB2", "DT2", "DE2"], Vector2(82, 114))
+		_add_slot_row([["CB1", 6], ["FS", 0], ["MLB1", -4], ["MLB_FLEX", -4], ["SS", 0], ["CB2", 6], ["NICKEL", 10], ["DIME", 10]], Vector2(86, 122))
+		_add_slot_row([["DE1", 0], ["DT1", 0], ["OLB1", 4], ["OLB2", 4], ["DT2", 0], ["DE2", 0]], Vector2(86, 122))
 	else:
-		_add_slot_row(["K", "P", "KR", "PR"], Vector2(114, 156))
+		_add_slot_row([["K", 0], ["P", 0], ["KR", 0], ["PR", 0]], Vector2(118, 164))
 
 	var boosts: Array = GameStore.computed_ovr.get("boosts", [])
 	if boosts.is_empty():
@@ -111,11 +112,13 @@ func _refresh_lineup() -> void:
 		for b in boosts: parts.append("+%d %s (%s)" % [b["amt"], b["stat"], b["src"]])
 		_boost_lbl.text = "ACTIVE BOOSTS: " + " · ".join(parts)
 
-func _add_slot_row(keys: Array, c_size: Vector2) -> void:
+func _add_slot_row(specs: Array, c_size: Vector2) -> void:
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 10)
-	for slot_k in keys:
+	for sp_item in specs:
+		var slot_k: String = sp_item[0]
+		var y_off: int = int(sp_item[1])
 		var v := VBoxContainer.new()
 		v.alignment = BoxContainer.ALIGNMENT_CENTER
 		v.add_theme_constant_override("separation", 2)
@@ -123,16 +126,16 @@ func _add_slot_row(keys: Array, c_size: Vector2) -> void:
 		if not inst.is_empty():
 			var tpl: Dictionary = GameStore.player_by_id.get(inst["templateId"], {})
 			var eff: int = int(GameStore.computed_ovr.get("eff", {}).get(slot_k, tpl.get("baseOvr", 60)))
-			var card := ThemeFactory.make_player_card(tpl, eff, false, c_size)
-			if slot_k == "QB":
-				card.position.y -= 6
+			var top_tag := "FLEX" if slot_k in ["WR_TE_FLEX", "FB_FLEX", "MLB_FLEX"] else ""
+			var card := ThemeFactory.make_player_card(tpl, eff, false, c_size, top_tag)
+			var wrap := Control.new()
+			wrap.custom_minimum_size = c_size
+			card.position.y = y_off
+			wrap.add_child(card)
 			var hit := Button.new(); hit.flat = true; hit.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 			hit.pressed.connect(func(): _open_swap_modal(slot_k))
 			card.add_child(hit)
-			v.add_child(card)
-		var lbl := ThemeFactory.make_label(slot_k.replace("_FLEX", "").replace("WR_TE", "FLEX"), 10, Color.WHITE, false, true)
-		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		v.add_child(lbl)
+			v.add_child(wrap)
 		row.add_child(v)
 	_pitch_root.add_child(row)
 
