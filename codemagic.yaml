@@ -18,10 +18,6 @@ workflows:
       branch_patterns:
         - pattern: main
           include: true
-      changeset:
-        includes:
-          - godot/**
-          - codemagic.yaml
     scripts:
       - name: Install Godot 4.4 & iOS Export Templates
         script: |
