@@ -1,4 +1,4 @@
-name: Build Unsigned iOS IPA (Godot 4.4)
+name: Build Unsigned iOS IPA
 
 on:
   workflow_dispatch:
@@ -13,46 +13,46 @@ jobs:
     name: Export Godot iOS & Package Unsigned IPA
     runs-on: macos-15
     timeout-minutes: 25
+    env:
+      # Keep the editor and native UIScene-enabled iOS template in lockstep.
+      GODOT_VERSION: "4.6.2"
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Cache Godot 4.4 & iOS Export Templates
+      - name: Cache iOS export template
         uses: actions/cache@v4
         with:
-          path: |
-            ~/Library/Application Support/Godot/export_templates
-            ~/.local/share/godot/export_templates
-          key: godot-ios-templates-v4.4-stable
+          path: ~/Library/Application Support/Godot/export_templates/${{ env.GODOT_VERSION }}.stable/ios.zip
+          key: godot-ios-template-${{ env.GODOT_VERSION }}-stable
 
-      - name: Download Godot 4.4 macOS & Export Templates
+      - name: Install matching Godot editor and iOS template
         run: |
-          GODOT_DIR="$HOME/Library/Application Support/Godot/export_templates/4.4.stable"
+          GODOT_DIR="$HOME/Library/Application Support/Godot/export_templates/$GODOT_VERSION.stable"
+          RELEASE="https://github.com/godotengine/godot/releases/download/$GODOT_VERSION-stable"
           mkdir -p "$GODOT_DIR"
           mkdir -p godot/GridironClassic/build/ios
 
-          curl -fsSL -o /tmp/godot.zip "https://github.com/godotengine/godot/releases/download/4.4-stable/Godot_v4.4-stable_macos.universal.zip"
+          curl -fsSL --retry 3 -o /tmp/godot.zip "$RELEASE/Godot_v$GODOT_VERSION-stable_macos.universal.zip"
           unzip -q /tmp/godot.zip -d /tmp/godot_app
           mv /tmp/godot_app/Godot.app /Applications/Godot.app
 
-          if [ ! -f "$GODOT_DIR/ios.zip" ] && [ ! -d "$GODOT_DIR/libgodot.ios.release.xcframework" ]; then
-            curl -fsSL -o /tmp/templates.tpz "https://github.com/godotengine/godot/releases/download/4.4-stable/Godot_v4.4-stable_export_templates.tpz"
-            unzip -q /tmp/templates.tpz -d /tmp/templates_ext
-            cp -R /tmp/templates_ext/templates/* "$GODOT_DIR/"
+          if [ ! -s "$GODOT_DIR/ios.zip" ]; then
+            curl -fsSL --retry 3 -o /tmp/templates.tpz "$RELEASE/Godot_v$GODOT_VERSION-stable_export_templates.tpz"
+            unzip -qj /tmp/templates.tpz templates/ios.zip -d "$GODOT_DIR"
           fi
+          unzip -tq "$GODOT_DIR/ios.zip"
 
       - name: Import Godot Resources & Generate Xcode Project + .pck
         working-directory: godot/GridironClassic
         run: |
-          /Applications/Godot.app/Contents/MacOS/Godot --headless --import --quit || true
-          # Godot 4 iOS export packs all assets into .pck and generates the Xcode project before attempting Apple signing.
-          # Since unsigned CI runners have no Apple provisioning profile, allow Godot's post-generate xcodebuild step to exit non-zero,
-          # then assert the generated .xcodeproj and .pck exist and archive unsigned below.
-          /Applications/Godot.app/Contents/MacOS/Godot --headless --export-release "iOS" build/ios/GridironClassic.xcodeproj || true
-          ls -la build/ios
-          test -f build/ios/GridironClassic.xcodeproj/project.pbxproj
-          test -f build/ios/GridironClassic.pck
+          GODOT=/Applications/Godot.app/Contents/MacOS/Godot
+          "$GODOT" --headless --import
+          # The preset exports only the project. Xcode handles the unsigned archive below.
+          "$GODOT" --headless --export-release "iOS" build/ios/GridironClassic.xcodeproj
+          test -s build/ios/GridironClassic.xcodeproj/project.pbxproj
+          test -s build/ios/GridironClassic.pck
 
       - name: Archive Unsigned iOS Build
         working-directory: godot/GridironClassic/build/ios
@@ -70,6 +70,12 @@ jobs:
             DEVELOPMENT_TEAM="" \
             PROVISIONING_PROFILE_SPECIFIER="" \
             AD_HOC_CODE_SIGNING_ALLOWED=YES
+
+      - name: Verify UIKit scene support in the archived app
+        run: |
+          APP="$RUNNER_TEMP/GridironClassic.xcarchive/Products/Applications/GridironClassic.app"
+          /usr/libexec/PlistBuddy -c 'Print :UIApplicationSceneManifest:UISceneConfigurations:UIWindowSceneSessionRoleApplication:0:UISceneConfigurationName' "$APP/Info.plist"
+          test -s "$APP/GridironClassic.pck"
 
       - name: Package Unsigned IPA for Sideloadly
         run: |

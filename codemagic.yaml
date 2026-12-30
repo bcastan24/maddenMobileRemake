@@ -1,17 +1,19 @@
 workflows:
   ios-unsigned-ipa:
-    name: Export Godot 4.4 iOS & Package Unsigned IPA
+    name: Gridiron Classic – Unsigned iOS IPA
     max_build_duration: 30
     instance_type: mac_mini_m2
     environment:
-      vars:
-        GODOT_VERSION: "4.4-stable"
-        XCODE_PROJECT: "GridironClassic.xcodeproj"
-        XCODE_SCHEME: "GridironClassic"
       xcode: latest
+      vars:
+        GODOT_VERSION: "4.6.2"
+        XCODE_SCHEME: "GridironClassic"
+        # Official macOS editor archive and ios.zip from the matching export_templates.tpz.
+        EDITOR_SHA512: "a4ef421d7ff0d50a0cd8ff2cb935ae0757c769e3f5cc29af13d1c44317d4469b2c0b3bd922f43b8806688604b7fa4b68c8e7e0b559656b8db375917da55418b2"
+        IOS_TEMPLATE_SHA256: "18761f331a6e83da94813fb68b864abc70f41b430346a54bea16745316148d25"
     cache:
       cache_paths:
-        - $HOME/Library/Application Support/Godot/export_templates
+        - $HOME/.cache/gridiron-godot
     triggering:
       events:
         - push
@@ -19,54 +21,88 @@ workflows:
         - pattern: main
           include: true
     scripts:
-      - name: Install Godot 4.4 & iOS Export Templates
+      - name: Install Godot and matching iOS export template
         script: |
-          set -e
-          GODOT_DIR="$HOME/Library/Application Support/Godot/export_templates/4.4.stable"
-          mkdir -p "$GODOT_DIR"
-          mkdir -p "$CM_BUILD_DIR/godot/GridironClassic/build/ios"
+          #!/bin/bash
+          set -euo pipefail
+          cache="$HOME/.cache/gridiron-godot/$GODOT_VERSION"
+          templates="$HOME/Library/Application Support/Godot/export_templates/$GODOT_VERSION.stable"
+          release="https://github.com/godotengine/godot/releases/download/$GODOT_VERSION-stable"
+          tools="$(mktemp -d)"
+          mkdir -p "$cache" "$templates"
+          cd "$cache"
 
-          curl -fsSL -o /tmp/godot.zip "https://github.com/godotengine/godot/releases/download/$GODOT_VERSION/Godot_v4.4-stable_macos.universal.zip"
-          unzip -q /tmp/godot.zip -d /tmp/godot_app
-          mv /tmp/godot_app/Godot.app /Applications/Godot.app
-
-          if [ ! -f "$GODOT_DIR/ios.zip" ] && [ ! -d "$GODOT_DIR/libgodot.ios.release.xcframework" ]; then
-            curl -fsSL -o /tmp/templates.tpz "https://github.com/godotengine/godot/releases/download/$GODOT_VERSION/Godot_v4.4-stable_export_templates.tpz"
-            unzip -q /tmp/templates.tpz -d /tmp/templates_ext
-            cp -R /tmp/templates_ext/templates/* "$GODOT_DIR/"
+          if ! echo "$EDITOR_SHA512  editor.zip" | shasum -a 512 -c - >/dev/null 2>&1; then
+            curl -fsSL --retry 3 "$release/Godot_v$GODOT_VERSION-stable_macos.universal.zip" -o editor.zip
+            echo "$EDITOR_SHA512  editor.zip" | shasum -a 512 -c -
           fi
-      - name: Import Godot Resources & Generate Xcode Project
+          ditto -x -k editor.zip "$tools"
+          godot="$tools/Godot.app/Contents/MacOS/Godot"
+          "$godot" --version
+          echo "GODOT_BIN=$godot" >> "$CM_ENV"
+
+          if ! echo "$IOS_TEMPLATE_SHA256  ios.zip" | shasum -a 256 -c - >/dev/null 2>&1; then
+            curl -fsSL --retry 3 "$release/Godot_v$GODOT_VERSION-stable_export_templates.tpz" -o "$tools/templates.tpz"
+            unzip -p "$tools/templates.tpz" templates/ios.zip > ios.zip
+            echo "$IOS_TEMPLATE_SHA256  ios.zip" | shasum -a 256 -c -
+          fi
+          cp ios.zip "$templates/ios.zip"
+          xcodebuild -version
+
+      - name: Import assets and export the iOS Xcode project
         script: |
+          #!/bin/bash
+          set -euo pipefail
           cd "$CM_BUILD_DIR/godot/GridironClassic"
-          /Applications/Godot.app/Contents/MacOS/Godot --headless --import --quit || true
-          /Applications/Godot.app/Contents/MacOS/Godot --headless --export-release "iOS" build/ios/GridironClassic.xcodeproj || true
-          ls -la build/ios
-          test -f build/ios/GridironClassic.xcodeproj/project.pbxproj
-          test -f build/ios/GridironClassic.pck
-      - name: Build Unsigned iOS Archive (.xcarchive)
+          mkdir -p build/ios
+          # Generate only the project. The next step archives it without signing.
+          grep -qx 'application/export_project_only=true' export_presets.cfg || {
+            echo "Include the updated godot/GridironClassic/export_presets.cfg in this commit."
+            exit 1
+          }
+          "$GODOT_BIN" --headless --import
+          "$GODOT_BIN" --headless --export-release iOS "build/ios/$XCODE_SCHEME.xcodeproj"
+          test -s "build/ios/$XCODE_SCHEME.xcodeproj/project.pbxproj"
+          test -s "build/ios/$XCODE_SCHEME.pck"
+
+      - name: Archive unsigned device build
         script: |
+          #!/bin/bash
+          set -euo pipefail
           cd "$CM_BUILD_DIR/godot/GridironClassic/build/ios"
+          mkdir -p "$CM_BUILD_DIR/build"
           xcodebuild archive \
-            -project "$XCODE_PROJECT" \
+            -project "$XCODE_SCHEME.xcodeproj" \
             -scheme "$XCODE_SCHEME" \
             -configuration Release \
             -destination 'generic/platform=iOS' \
-            -archivePath "$CM_BUILD_DIR/build/GridironClassic.xcarchive" \
+            -archivePath "$CM_BUILD_DIR/build/$XCODE_SCHEME.xcarchive" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
-            CODE_SIGN_STYLE=Manual \
             DEVELOPMENT_TEAM="" \
             PROVISIONING_PROFILE_SPECIFIER="" \
-            AD_HOC_CODE_SIGNING_ALLOWED=YES
-      - name: Package Unsigned IPA for Sideloadly
+            2>&1 | tee "$CM_BUILD_DIR/build/xcodebuild.log"
+
+      - name: Verify scene lifecycle and package for Sideloadly
         script: |
-          set -e
-          mkdir -p "$CM_BUILD_DIR/build/ipa_stage/Payload"
-          mkdir -p "$CM_BUILD_DIR/build/ios/ipa"
-          cp -R "$CM_BUILD_DIR/build/GridironClassic.xcarchive/Products/Applications/GridironClassic.app" "$CM_BUILD_DIR/build/ipa_stage/Payload/"
-          cd "$CM_BUILD_DIR/build/ipa_stage"
-          zip -qry "$CM_BUILD_DIR/build/ios/ipa/GridironClassic-unsigned.ipa" Payload
-          ls -lh "$CM_BUILD_DIR/build/ios/ipa/GridironClassic-unsigned.ipa"
+          #!/bin/bash
+          set -euo pipefail
+          output="$CM_BUILD_DIR/build/ios/ipa"
+          app="$CM_BUILD_DIR/build/$XCODE_SCHEME.xcarchive/Products/Applications/$XCODE_SCHEME.app"
+          test -s "$app/$XCODE_SCHEME.pck"
+          test -x "$app/$XCODE_SCHEME"
+          # Reject a legacy UIKit build before it reaches the phone.
+          /usr/libexec/PlistBuddy -c 'Print :UIApplicationSceneManifest:UISceneConfigurations:UIWindowSceneSessionRoleApplication:0:UISceneConfigurationName' "$app/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist"
+          stage="$(mktemp -d)"
+          mkdir -p "$stage/Payload" "$output"
+          ditto "$app" "$stage/Payload/$XCODE_SCHEME.app"
+          cd "$stage"
+          zip -qry "$XCODE_SCHEME-unsigned.ipa" Payload
+          unzip -tq "$XCODE_SCHEME-unsigned.ipa"
+          mv "$XCODE_SCHEME-unsigned.ipa" "$output/"
     artifacts:
       - build/ios/ipa/*.ipa
+      - build/xcodebuild.log
+      - build/*.xcarchive/dSYMs/*.dSYM
