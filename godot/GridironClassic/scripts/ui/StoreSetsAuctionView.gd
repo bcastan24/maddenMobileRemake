@@ -389,7 +389,8 @@ func _open_set_detail(s_def: Dictionary) -> void:
 			GameStore.slot_set_item(s_def,empty,player)
 			_open_set_detail(s_def)
 		)
-		hit.set_drag_forwarding(func(_pos):
+		hit.set_drag_forwarding(func(pos: Vector2):
+			if not ThemeFactory.lifts_card(hit,pos): return null
 			hit.set_drag_preview(_set_card(collectible,id,Vector2(96,128)))
 			return {"set":s_def["id"],"player":player}
 		,Callable(),Callable())

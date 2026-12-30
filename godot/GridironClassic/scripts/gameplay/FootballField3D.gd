@@ -70,6 +70,11 @@ var _score_time := 0.0
 var _score_reason := ""
 const RELEASE_TIME := .22
 const TOUCHDOWN_TIME := 2.85
+const HANDOFF_TIME := .42 # The ball settles in the runner's hands here.
+const DEEPEST_ALIGN := 106.0 # The end line is at 110.
+const DEEPEST_DROP := 107.0
+const SWITCH_ORDER := ["LB1","LB2","LB3","S1","S2","CB1","CB2","DL1","DL2","DL3","DL4"]
+var _steered := false # Has the user taken over the current runner yet?
 var _move_dir := Vector2.ZERO
 var _move_kind := ""
 var _player_scene: PackedScene
@@ -323,6 +328,11 @@ func _make_ring(col: Color, rad: float) -> MeshInstance3D:
 	add_child(mi)
 	return mi
 
+func _start_runner() -> void:
+	_steered = false
+	phase = "liveRunner"
+	phase_changed.emit(phase)
+
 func _world_pos(x: float, y: float, height: float = 0.0) -> Vector3:
 	return Vector3(x, height, 50.0 - y)
 
@@ -423,6 +433,11 @@ func snap_ball() -> void:
 func switch_defender() -> void:
 	if not is_defense_turn or phase not in ["preSnap", "liveHandoff", "liveQB", "ballInAir", "liveRunner"]:
 		return
+	if phase == "preSnap":
+		# Nothing is moving yet, so step through the whole defense instead of the two nearest.
+		var at := SWITCH_ORDER.find(_controlled_def_id.trim_prefix("d_").to_upper())
+		_controlled_def_id = "d_"+SWITCH_ORDER[(at+1)%SWITCH_ORDER.size()].to_lower()
+		return
 	var tx := float(ball_state["tx"] if phase == "ballInAir" else ball_state["x"])
 	var ty := float(ball_state["ty"] if phase == "ballInAir" else ball_state["y"])
 	var best_id := _controlled_def_id
@@ -491,7 +506,26 @@ func _launch_pass(role: String,is_lob: bool,lead := Vector2.ZERO) -> void:
 
 func throw_ball_away() -> void:
 	if phase == "liveQB" and not is_defense_turn:
-		_end_play(0, false, false, "Thrown away")
+		_launch_throwaway()
+
+# A real throw over the nearer sideline. The play ends when the ball lands.
+func _launch_throwaway() -> void:
+	var qb := _find_player("QB")
+	if qb.is_empty(): return
+	_play_anim("o_qb","QB_Throw")
+	qb.vx = 0.0
+	qb.vy = 0.0
+	var side := signf(qb.x) if absf(qb.x)>1.0 else (-1.0 if stick_vec.x<0 else 1.0)
+	var spot := Vector2(side*29.0,minf(106.0,maxf(qb.y+13.0,ball_yardline+7.0)))
+	var distance := spot.distance_to(Vector2(qb.x,qb.y))
+	ball_state = {
+		"x": qb.x, "y": qb.y, "z": 2.0, "sx": qb.x, "sy": qb.y, "tx": spot.x, "ty": spot.y,
+		"p": 0.0, "release": RELEASE_TIME, "dur": clampf(distance/24.0,.7,1.4),
+		"lob": true, "target": "", "away": true
+	}
+	for p in players_state: p.hasBall = false
+	phase = "ballInAir"
+	phase_changed.emit(phase)
 
 func trigger_skill_move(move_name: String) -> void:
 	if is_defense_turn or (phase != "liveRunner" and phase != "liveQB") or _skill_cd > 0.0:
@@ -694,10 +728,8 @@ func _physics_process(delta: float) -> void:
 				p["x"] = lerpf(p["x"], mesh_x, blend)
 				p["y"] = lerpf(p["y"], mesh_y, blend)
 				p["hasBall"] = (_handoff_t >= 0.34)
-			elif p["isOffense"] and not str(p["role"]).begins_with("OL"):
-				# WR block/clear out
-				p["y"] = minf(104.0, p["y"] + 4.0 * delta)
-				p["vy"] = 4.0
+			elif _lead_blocker(p["role"]):
+				_lead_block(p,delta)
 			elif not p["isOffense"]:
 				_step_defender(i,delta,Vector2(mesh_x,mesh_y))
 			players_state[i] = p
@@ -707,9 +739,12 @@ func _physics_process(delta: float) -> void:
 		ball_state["x"] = lerpf(float(qb_p.get("x", 0.0)), float(hb_p.get("x", 0.0)), t_blend)
 		ball_state["y"] = lerpf(float(qb_p.get("y", float(ball_yardline) - 3.5)), float(hb_p.get("y", float(ball_yardline) - 3.5)), t_blend)
 		ball_state["z"] = 1.15
-		if _handoff_t >= 0.56:
-			phase = "liveRunner"
-			phase_changed.emit(phase)
+		if _handoff_t >= HANDOFF_TIME:
+			# Leave the mesh at the speed he arrived with instead of from a standstill.
+			var burst := Vector2(stick_vec.x,-stick_vec.y) if stick_vec.length()>.15 else Vector2(0,1)
+			hb_p.vx = burst.normalized().x*4.0
+			hb_p.vy = burst.normalized().y*4.0
+			_start_runner()
 		return
 
 	var flip_s := -1.0 if play_flipped else 1.0
@@ -729,7 +764,7 @@ func _physics_process(delta: float) -> void:
 			p.vx = v.x
 			p.vy = v.y
 			p["x"] = clampf(p["x"] + p["vx"] * delta, -26.5, 26.5)
-			p["y"] = clampf(p["y"] + p["vy"] * delta, 1.0, 104.0)
+			p["y"] = clampf(p["y"] + p["vy"] * delta, -8.0, 109.0)
 		elif p["hasBall"]:
 			if is_defense_turn:
 				# CPU Ball Carrier AI
@@ -758,6 +793,10 @@ func _physics_process(delta: float) -> void:
 						p.secure -= delta
 						spd *= .45
 					var desired := Vector2(stick_vec.x, -stick_vec.y).limit_length() * spd
+					if phase == "liveRunner" and not _steered:
+						# Keep a new runner moving upfield until a thumb reaches the stick.
+						_steered = stick_vec.length()>.15
+						if not _steered: desired = Vector2(0,spd)
 					if _move_time > 0:
 						desired += _move_dir * sin(PI * _move_time / _move_duration)
 					var velocity := Ratings.steer(p,desired,delta)
@@ -767,8 +806,7 @@ func _physics_process(delta: float) -> void:
 					p["x"] = clampf(p["x"] + p["vx"] * delta, -26.5, 26.5)
 					p["y"] = clampf(p["y"] + p["vy"] * delta, 1.0, 104.0)
 			if phase == "liveQB" and float(p["y"]) > ball_yardline:
-				phase = "liveRunner"
-				phase_changed.emit(phase)
+				_start_runner()
 			ball_state["x"] = p["x"] + 0.25
 			ball_state["y"] = p["y"]
 			ball_state["z"] = 1.18
@@ -777,6 +815,8 @@ func _physics_process(delta: float) -> void:
 			var lead := _find_player("HB")
 			p["vy"] = clampf((float(lead["y"])+8.0-p["y"])*1.6,0,7.3)
 			p["y"] = minf(105,p["y"]+delta*p["vy"])
+		elif _lead_blocker(p["role"]):
+			_lead_block(p,delta)
 		elif p["isOffense"] and str(p["role"]).begins_with("OL"):
 			var tgt_y := float(ball_yardline) - (.9 if phase == "liveQB" else -.4) + float(p.get("push",0))
 			p["vy"] = (tgt_y - p["y"]) * 2.5
@@ -817,6 +857,11 @@ func _physics_process(delta: float) -> void:
 			var carrier := _find_ball_carrier()
 			var tx := float(carrier.get("x", ball_state["tx"] if phase == "ballInAir" else 0.0))
 			var ty := float(carrier.get("y", ball_state["ty"] if phase == "ballInAir" else float(ball_yardline)))
+			if ball_state.get("away",false):
+				# Nobody chases a throwaway; the rush finishes on the passer.
+				var passer := _find_player("QB")
+				tx = passer.x
+				ty = passer.y+1.2
 			_step_defender(i,delta,Vector2(tx,ty))
 		players_state[i] = p
 
@@ -848,7 +893,7 @@ func _physics_process(delta: float) -> void:
 		ball_state["x"] = lerpf(ball_state["sx"], ball_state["tx"], pr)
 		ball_state["y"] = lerpf(ball_state["sy"], ball_state["ty"], pr)
 		var apex := clampf(float(ball_state["dur"])*4.1,2.9,7.2) if ball_state["lob"] else 1.5
-		ball_state["z"] = lerpf(ball_state["sz"],1.85,pr) + 4.0*apex*pr*(1.0-pr)
+		ball_state["z"] = lerpf(ball_state["sz"],.15 if ball_state.get("away",false) else 1.85,pr) + 4.0*apex*pr*(1.0-pr)
 		if pr >= 1.0:
 			_resolve_pass_arrival()
 		return
@@ -866,7 +911,8 @@ func _physics_process(delta: float) -> void:
 		for d in players_state:
 			if not d["isOffense"] and d.get("stunned",0) <= 0:
 				var dist := Vector2(d["x"] - bc["x"], d["y"] - bc["y"]).length()
-				if dist < 1.05:
+				# A blocked defender can only reach a runner who brushes past him.
+				if dist < (.6 if d.get("blocking",false) else 1.05):
 					var incoming := Vector2(d.x-bc.x,d.y-bc.y).normalized()
 					var glance := incoming.dot(Vector2(bc.vx,bc.vy).normalized())<.57
 					if glance and Ratings.skill(bc,"ELU")>Ratings.skill(d,"TAK") and randf()<(Ratings.skill(bc,"ELU")-Ratings.skill(d,"TAK"))*.4:
@@ -943,10 +989,9 @@ func _cpu_read() -> void:
 			_launch_pass(target.role,target.y-qb.y>16)
 	elif _elapsed_play>=2.6:
 		if qb.spd>=78 and _space(Vector2(qb.x,qb.y+2))>2:
-			phase = "liveRunner"
-			phase_changed.emit(phase)
+			_start_runner()
 		else:
-			_end_play(0,false,false,"Thrown away")
+			_launch_throwaway()
 
 func _set_coverage() -> void:
 	var key: String = selected_play.id
@@ -972,9 +1017,13 @@ func _coverage(p: Dictionary, target: Vector2) -> Vector2:
 	var role: String = p.role
 	var pos := Vector2(p.x,p.y)
 	if role.begins_with("DL") or (_shell=="blitz" and role in ["LB1","LB2"]): return target
-	if phase=="ballInAir" and ball_state.release<=0 and ball_state.p*ball_state.dur >= .30-.22*Ratings.skill(p,"ZCV"):
+	if phase=="ballInAir" and not ball_state.get("away",false) and ball_state.release<=0 and ball_state.p*ball_state.dur >= .30-.22*Ratings.skill(p,"ZCV"):
 		return target
 	var diagnosis := .65-.45*Ratings.skill(p,"PLR")
+	if _run_play():
+		# Read the handoff before firing downhill, or linebackers beat every run to the hole.
+		diagnosis += .25
+		if _elapsed_play<diagnosis: return pos
 	if phase in ["liveHandoff","liveRunner","touchdown"] and (_elapsed_play>=diagnosis or selected_play.id=="kick_return"):
 		var runner := _find_ball_carrier()
 		var lead := clampf(pos.distance_to(target)/(Ratings.speed(p)+2),0,1.4)*(.45+.55*Ratings.skill(p,"PUR"))
@@ -988,6 +1037,7 @@ func _coverage(p: Dictionary, target: Vector2) -> Vector2:
 		elif _shell=="four":
 			zone.merge({"CB1":Vector2(-18,18),"CB2":Vector2(18,18),"S1":Vector2(-6,21),"S2":Vector2(6,21)},true)
 		var spot: Vector2 = zone[role]+Vector2(0,ball_yardline)
+		spot.y = minf(spot.y,DEEPEST_ALIGN)
 		var best := 7.0
 		var threat := spot
 		for receiver in players_state:
@@ -1002,27 +1052,61 @@ func _coverage(p: Dictionary, target: Vector2) -> Vector2:
 	if _elapsed_play-float(mark.get("break_at",-1)) < .32-cov*.22: return pos+Vector2(p.vx,p.vy)*.2
 	return Vector2(mark.x-signf(mark.x)*.8,mark.y+(7 if role.begins_with("S") else .8))+Vector2(mark.vx,mark.vy)*(.28-cov*.18)
 
+func _run_play() -> bool:
+	return _cpu_is_run if is_defense_turn else selected_play.get("category","")=="Run"
+
+# On runs the fullback and tight end each take an outside linebacker, the center climbs
+# to the middle one and the receivers stalk the corners. The safeties are left for the
+# runner to beat, along with anyone who sheds his block. Against the user's defense the
+# center stays home, which keeps a linebacker free to fill.
+func _lead_assignments() -> Dictionary:
+	var jobs := {"LB1":"FB","LB3":"TE","CB1":"WR1","CB2":"WR2","LB2":"OL3"}
+	if play_flipped: jobs.merge({"LB1":"TE","LB3":"FB"},true)
+	if is_defense_turn: jobs.erase("LB2")
+	return jobs
+
+func _lead_blocker(role: String) -> bool:
+	return _run_play() and role in _lead_assignments().values()
+
+func _lead_block(p: Dictionary, delta: float) -> void:
+	var v := Vector2(0,.7) # Drive a man who is already locked up.
+	if not p.get("blocking",false):
+		var man := _find_player(_lead_assignments().find_key(p.role))
+		var runner := _find_player("HB")
+		# Get between the linebacker and the ball rather than trailing him.
+		var spot := Vector2(man.x+man.vx*.2,man.y+man.vy*.2)
+		spot += (Vector2(runner.x,runner.y)-spot).limit_length(1.2)
+		var gap := spot-Vector2(p.x,p.y)
+		v = Ratings.steer(p,(gap*5).limit_length(Ratings.speed(p)),delta)
+	p.vx = v.x
+	p.vy = v.y
+	p.x = clampf(p.x+v.x*delta,-26.0,26.0)
+	p.y = minf(108.0,p.y+v.y*delta)
+
 func _engaged(p: Dictionary, delta: float) -> bool:
 	if selected_play.id=="kick_return" or p.get("shed",false) or phase=="ballInAir" or _elapsed_play>4.0 and not p.get("blocking",false): return false
 	var assignment := {"DL1":"OL1","DL2":"OL2","DL3":"OL4","DL4":"OL5","LB2":"OL3"}
+	if _run_play(): assignment.merge(_lead_assignments())
 	if not assignment.has(p.role): return false
 	var ol := _find_player(assignment[p.role])
 	var offset := Vector2(ol.x-p.x,ol.y-p.y)
-	if p.get("blocking",false) and (offset.length()>1.65 or phase=="liveRunner" and ball_state.y>ol.y+4):
+	if p.get("blocking",false) and (offset.length()>1.8 or phase=="liveRunner" and ball_state.y>ol.y+4):
 		p.blocking = false
 		ol.blocking = false
 		p.shed = true
 		return false
-	if not p.get("blocking",false) and offset.length()>1.1: return false
+	# A lead blocker gets there on the run, so he can latch on from a stride further out.
+	if not p.get("blocking",false) and offset.length()>(1.6 if _lead_blocker(ol.role) else 1.1): return false
 	p.blocking = true
 	ol.blocking = true
 	var run := phase in ["liveHandoff","liveRunner"]
 	var offense := .6*Ratings.skill(ol,"RBK" if run else "PBK")+.4*Ratings.skill(ol,"IBL" if run else "STR")
 	var rush := .5*maxf(Ratings.skill(p,"PMV"),Ratings.skill(p,"FMV"))+.3*Ratings.skill(p,"BKS")+.2*Ratings.skill(p,"STR")
+	var shed_chance := clampf(.03+(rush-offense)*.2,.02,.12) if run else clampf(.10+(rush-offense)*.35,.03,.45)
 	p.duel = float(p.get("duel",0))+delta
 	if p.duel>=.25:
 		p.duel -= .25
-		if randf()<clampf(.10+(rush-offense)*.35,.03,.45):
+		if randf()<shed_chance:
 			p.blocking = false
 			ol.blocking = false
 			p.shed = true
@@ -1049,6 +1133,7 @@ func _step_defender(i: int,delta: float,goal: Vector2) -> void:
 	if str(p.role).begins_with("DL") and not p.get("shed",false) and selected_play.id!="kick_return" and phase!="ballInAir" and _elapsed_play<4.0:
 		var ol := _find_player({"DL1":"OL1","DL2":"OL2","DL3":"OL4","DL4":"OL5"}[p.role])
 		target = Vector2(ol.x,ol.y)
+	target.y = minf(target.y,DEEPEST_DROP)
 	var gap := target-Vector2(p.x,p.y)
 	var max_speed := Ratings.speed(p)*(1.2 if p.get("burst",0)>_elapsed_play else 1.0)
 	var v := Ratings.steer(p,(gap*4).limit_length(max_speed),delta)
@@ -1058,6 +1143,14 @@ func _step_defender(i: int,delta: float,goal: Vector2) -> void:
 	p.y = clampf(p.y+v.y*delta,-8,109)
 
 func _resolve_pass_arrival() -> void:
+	if ball_state.get("away",false):
+		AudioFX.play_sfx("whistle")
+		banner_triggered.emit("THROWN AWAY",not is_defense_turn)
+		_tackle_t = 0
+		_tackle_result = {"yards":0,"td":false,"turnover":false,"reason":"Thrown away"}
+		phase = "tackling"
+		phase_changed.emit(phase)
+		return
 	var tid: String = ball_state.get("target", "")
 	for i in range(players_state.size()):
 		if players_state[i]["id"] != tid: continue
@@ -1077,8 +1170,7 @@ func _resolve_pass_arrival() -> void:
 			else:
 				AudioFX.play_sfx("cheer")
 				banner_triggered.emit("CATCH!",false)
-				phase = "liveRunner"
-				phase_changed.emit(phase)
+				_start_runner()
 		else:
 			var intercepted := outcome=="pick"
 			var reason: String = {"out":"Pass out of reach","pick":"Intercepted!","swat":"Pass broken up","drop":"Incomplete pass"}[outcome]
@@ -1232,8 +1324,9 @@ func _sync_3d_visuals(delta: float) -> void:
 			if p["hasBall"] and _move_kind == "SPIN" and _move_time > 0:
 				node.rotation.y = _spin_start - _spin_side * TAU * smoothstep(0.0,1.0,1.0-_move_time/_move_duration)
 			elif p["role"] == "QB" and phase in ["liveQB", "ballInAir"]:
-				node.rotation.y = lerp_angle(node.rotation.y, 0.0, 1.0 - exp(-18.0 * delta))
-			elif str(p["role"]).begins_with("DL") and p.get("blocking",false) and phase!="ballInAir" and p["id"] != _controlled_def_id:
+				var facing := atan2(p.x-ball_state.tx,ball_state.ty-p.y) if phase=="ballInAir" and ball_state.get("away",false) else 0.0
+				node.rotation.y = lerp_angle(node.rotation.y, facing, 1.0 - exp(-18.0 * delta))
+			elif not p["isOffense"] and p.get("blocking",false) and phase!="ballInAir" and p["id"] != _controlled_def_id:
 				node.rotation.y = PI
 			elif spd > 0.35 and not str(p["role"]).begins_with("OL"):
 				node.rotation.y = lerp_angle(node.rotation.y, atan2(-p["vx"], p["vy"]), 1.0 - exp(-16.0 * delta))
@@ -1259,7 +1352,7 @@ func _sync_3d_visuals(delta: float) -> void:
 				else: _play_anim(p["id"], "Run")
 			elif phase == "liveQB" and p["role"] == "QB":
 				_play_anim(p["id"], "QB_Dropback" if spd > .55 else "QB_Set")
-			elif (str(p["role"]).begins_with("OL") or (str(p["role"]).begins_with("DL") and p["id"] != _controlled_def_id)) and p.get("blocking",false) and phase!="ballInAir":
+			elif (p["isOffense"] or p["id"] != _controlled_def_id) and p.get("blocking",false) and phase!="ballInAir":
 				_play_anim(p["id"], "OL_Block")
 			elif spd > 0.45:
 				var gait := "Jog" if spd<4.65 else "Run"
@@ -1282,7 +1375,7 @@ func _sync_3d_visuals(delta: float) -> void:
 			var wpos := _world_pos(p["x"], p["y"], 2.35)
 			if not _cam.is_position_behind(wpos):
 				rec_map[p["role"]] = {"pos": _cam.unproject_position(wpos), "open": bool(p.get("isOpen", false)), "name": str(p.get("displayName", p["role"]))}
-		if ((not is_defense_turn and p["isOffense"]) or (is_defense_turn and p["id"] == _controlled_def_id)) and p["role"] in ["QB", "WR1", "WR2", "TE", "HB", "FB", "LB1", "LB2", "LB3", "S1", "S2", "CB1"] and _cam:
+		if ((not is_defense_turn and p["isOffense"]) or (is_defense_turn and p["id"] == _controlled_def_id)) and p["role"] in ["QB", "WR1", "WR2", "TE", "HB", "FB", "LB1", "LB2", "LB3", "S1", "S2", "CB1", "CB2", "DL1", "DL2", "DL3", "DL4"] and _cam:
 			if phase != "liveQB" and not (phase == "preSnap" and _route_group.visible) and not p["hasBall"] and p["id"] != _controlled_def_id: continue
 			var feet_pos := _world_pos(p["x"], p["y"], -0.15)
 			if not _cam.is_position_behind(feet_pos):
@@ -1316,7 +1409,7 @@ func _sync_3d_visuals(delta: float) -> void:
 		_ball_node.global_position = _ball_node.global_position.lerp(exchange,smoothstep(.12,.26,_handoff_t))
 	if phase == "ballInAir" and not winding_up:
 		_ball_node.rotation.z += delta * 18.0
-		_target_ring.visible = true
+		_target_ring.visible = not ball_state.get("away",false)
 		_target_ring.position = _world_pos(ball_state["tx"], ball_state["ty"], 0.07)
 	else:
 		_target_ring.visible = false
@@ -1439,8 +1532,7 @@ func _step_return(delta: float) -> void:
 	if t > .94: _play_anim("o_hb","Catch")
 	if t >= 1.0:
 		_find_player("HB")["hasBall"] = true
-		phase = "liveRunner"
-		phase_changed.emit(phase)
+		_start_runner()
 
 func _setup_formation(play: Dictionary) -> void:
 	for k in _player_nodes.keys():
@@ -1478,6 +1570,8 @@ func _setup_formation(play: Dictionary) -> void:
 
 	players_state.clear()
 	for sp in specs:
+		# Backed up to the goal line, the secondary compresses instead of leaving the field.
+		if not sp[2]: sp[4] = minf(sp[4],DEEPEST_ALIGN)
 		var rpts: Array = routes.get(sp[1], [])
 		var off_side: bool = sp[2]
 		var p_dict := {

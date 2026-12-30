@@ -1,0 +1,313 @@
+extends Node
+
+# Regression checks for iPhone playtest notes. Everything goes through real touch
+# events, because the original bugs lived in input routing rather than the sim.
+# godot --headless --path . res://tests/Playtest.tscn -- --verify-shots
+const STEP := 1.0/60
+var failures := 0
+var game: Node3D
+var hud: Control
+
+func _ready() -> void:
+	if "--verify-shots" not in OS.get_cmdline_user_args():
+		get_tree().quit(1)
+		return
+	seed(2016)
+	await _scrolling()
+	await _bench_cards()
+	await _running()
+	await _catching()
+	await _goal_line()
+	await _throw_away()
+	await _switching()
+	print("PLAYTEST %s" % ("OK" if failures == 0 else "FAILED: %d" % failures))
+	get_tree().quit(0 if failures == 0 else 1)
+
+func check(ok: bool, what: String) -> void:
+	print("%s  %s" % ["ok  " if ok else "FAIL", what])
+	if not ok: failures += 1
+
+func touch(at: Vector2, down: bool, finger := 0) -> void:
+	var ev := InputEventScreenTouch.new()
+	ev.index = finger
+	ev.position = get_viewport().get_screen_transform()*at
+	ev.pressed = down
+	Input.parse_input_event(ev)
+	Input.flush_buffered_events()
+
+func drag(from: Vector2, to: Vector2, finger := 0) -> void:
+	for i in range(1,9):
+		var ev := InputEventScreenDrag.new()
+		ev.index = finger
+		var xf := get_viewport().get_screen_transform()
+		ev.position = xf*from.lerp(to,i/8.0)
+		ev.relative = xf.basis_xform((to-from)/8.0)
+		Input.parse_input_event(ev)
+		Input.flush_buffered_events()
+
+func steps(count: int) -> void:
+	for i in count: game._physics_process(STEP)
+
+func start(play_id: String, yard := 35, defense := false) -> void:
+	if game:
+		game.queue_free()
+		await get_tree().process_frame
+	game = load("res://scenes/Gameplay3D.tscn").instantiate()
+	game.configure_match({"kind":"season","startDefense":defense})
+	add_child(game)
+	game.set_physics_process(false)
+	hud = game.find_children("*","Control",true,false).filter(func(n): return n.has_method("bind_match"))[0]
+	game.ball_yardline = yard
+	game.ytg = mini(10,100-yard)
+	game.select_play(GameStore.plays.filter(func(p): return p.id==play_id)[0])
+	steps(52)
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+func button(caption: String) -> Button:
+	for b in hud.find_children("*","Button",true,false):
+		if not b.is_visible_in_tree(): continue
+		if b.text.replace("\n"," ")==caption: return b
+		for c in b.get_children():
+			if "caption" in c and c.caption==caption: return b
+	return null
+
+func tap(caption: String, finger := 1) -> bool:
+	var b := button(caption)
+	if not b: return false
+	var at := b.get_global_rect().get_center()
+	touch(at,true,finger)
+	touch(at,false,finger)
+	return true
+
+func run_play() -> String:
+	return GameStore.plays.filter(func(p): return p.category=="Run")[0].id
+
+func pass_play() -> String:
+	return GameStore.plays.filter(func(p): return p.category=="Short Pass" and p.routes.has("WR1"))[0].id
+
+func _running() -> void:
+	await start(run_play())
+	var thumb := Vector2(300,420) # Away from the painted stick on purpose.
+	touch(thumb,true)
+	drag(thumb,thumb+Vector2(70,0))
+	check(game.stick_vec.x>.9,"stick follows a thumb placed anywhere on the left side")
+	check(tap("SNAP") and game.phase=="liveHandoff","second finger can snap while the stick is held")
+	var waited := 0
+	while game.phase=="liveHandoff" and waited<60:
+		steps(1)
+		waited += 1
+	check(game.phase=="liveRunner" and waited*STEP<.45,"runner is released %.2fs after the snap" % (waited*STEP))
+	check(game.stick_vec.x>.9,"held stick survives the handoff")
+	var hb: Dictionary = game._find_player("HB")
+	var from := float(hb.x)
+	steps(12)
+	check(hb.x-from>.6,"runner answers the held stick within 0.2s (%.2f yd)" % (hb.x-from))
+	touch(thumb+Vector2(70,0),false)
+	check(game.stick_vec==Vector2.ZERO,"lifting the thumb centres the stick")
+
+	await start(run_play())
+	game.snap_ball()
+	steps(8)
+	touch(thumb,true)
+	drag(thumb,thumb+Vector2(-70,0))
+	check(game.stick_vec.x<-.9,"thumb placed during the handoff registers")
+	touch(thumb,false)
+
+	await start(run_play())
+	game.snap_ball()
+	while game.phase=="liveHandoff": steps(1)
+	hb = game._find_player("HB")
+	from = float(hb.y)
+	for p in game.players_state:
+		if not p.isOffense: p.stunned = 5.0
+	steps(30)
+	check(hb.y-from>1.5,"untouched runner keeps going upfield (%.2f yd in 0.5s)" % (hb.y-from))
+	touch(thumb,true)
+	drag(thumb,thumb+Vector2(0,70))
+	steps(4)
+	touch(thumb,false)
+	steps(60)
+	check(Vector2(hb.vx,hb.vy).length()<.2,"after steering once, releasing the stick stops the runner")
+
+func _catching() -> void:
+	await start(pass_play())
+	game.snap_ball()
+	steps(40)
+	game.throw_pass("WR1",false)
+	var thumb := Vector2(200,500)
+	touch(thumb,true)
+	drag(thumb,thumb+Vector2(0,-70))
+	var wr: Dictionary = game._find_player("WR1")
+	wr.ratings.CTH = 99
+	for p in game.players_state:
+		if not p.isOffense:
+			p.x = 24.0
+			p.y = 5.0
+			p.stunned = 9.0
+	# Put the pass on the numbers so the outcome is always a catch.
+	while game.phase=="ballInAir":
+		wr.x = game.ball_state.tx
+		wr.y = game.ball_state.ty
+		seed(3)
+		steps(1)
+	check(game.phase=="liveRunner" and game.stick_vec.y<-.9,"stick held during the pass drives the receiver after the catch")
+	touch(thumb,false)
+
+func _goal_line() -> void:
+	for yard in [85,92,97,99]:
+		await start(pass_play(),yard)
+		var deepest := 0.0
+		for p in game.players_state: deepest = maxf(deepest,p.y)
+		var after := 0.0
+		for shell in ["man","two","three","four"]:
+			await start(pass_play(),yard)
+			game.snap_ball()
+			game._shell = shell
+			for p in game.players_state:
+				if not p.isOffense: p.zone = shell!="man"
+			for i in 90:
+				steps(1)
+				for p in game.players_state:
+					if not p.isOffense: after = maxf(after,p.y)
+		check(deepest<=108.0 and after<=109.0,"defense stays in the end zone from the %d (lined up %.1f, live %.1f, end line 110)" % [yard,deepest,after])
+
+func _throw_away() -> void:
+	await start(pass_play())
+	game.snap_ball()
+	steps(40)
+	var thumb := Vector2(200,500)
+	touch(thumb,true)
+	check(tap("THROW AWAY"),"throw away button is on screen")
+	touch(thumb,false)
+	check(game.phase=="ballInAir","throwing away starts a real pass")
+	steps(3)
+	var ap: AnimationPlayer = game._player_nodes["o_qb"].get_node("AnimationPlayer")
+	check(ap.current_animation=="QB_Throw","quarterback plays the throwing motion")
+	var top := 0.0
+	var frames := 0
+	while game.phase!="playOver" and frames<400:
+		steps(1)
+		frames += 1
+		top = maxf(top,game.ball_state.z)
+	check(top>3 and absf(game.ball_state.x)>27,"ball arcs out of bounds (peak %.1f yd, x %.1f)" % [top,game.ball_state.x])
+	check(game.phase=="playOver" and game.play_over_msg=="Thrown away" and game.down==2 and game.ball_yardline==35,"play ends as an incompletion after %.1fs" % (frames*STEP))
+
+func _switching() -> void:
+	await start("def_43_cover2",35,true)
+	check(game.phase=="preSnap","defense is waiting for the snap")
+	var seen := {game._controlled_def_id:true}
+	for i in 10:
+		if not tap("SWITCH",0): break
+		seen[game._controlled_def_id] = true
+	check(seen.size()==11,"pre-snap switch reaches all 11 defenders (%d)" % seen.size())
+	tap("SWITCH",0)
+	tap("SWITCH",0)
+	var chosen: String = game._controlled_def_id
+	steps(1)
+	var ring: Vector3 = game._carrier_ring.position
+	var mine: Dictionary = game.players_state.filter(func(p): return p.id==chosen)[0]
+	check(is_equal_approx(ring.x,mine.x),"ring marks the selected defender")
+	game.snap_ball()
+	check(game._controlled_def_id==chosen,"selection carries through the snap")
+	var before: String = game._controlled_def_id
+	touch(Vector2(200,500),true,0)
+	check(tap("SWITCH",1) and game._controlled_def_id!=before,"second finger can switch while steering")
+	touch(Vector2(200,500),false,0)
+	game.queue_free()
+	game = null
+	await get_tree().process_frame
+
+func _scrolling() -> void:
+	GameStore.profile.level = 50
+	for card in GameStore.players.slice(0,60): GameStore.player_instances.append({"id":"pt_"+card.id,"templateId":card.id,"status":"bench"})
+	var modes: Control = load("res://scripts/ui/ModesHubViews.gd").new()
+	var store: Control = load("res://scripts/ui/StoreSetsAuctionView.gd").new()
+	var binder: Control = load("res://scripts/ui/LineupBinderView.gd").new()
+	var launched := [0]
+	modes.launch_gameplay.connect(func(_ctx): launched[0] += 1)
+	for entry in [[modes,"live events",func(): modes.show_screen("LIVE EVENTS")],[store,"auctions",func(): store.show_auctions()],[store,"store",func(): store.show_store()],[store,"sets",func(): store.show_sets()],[binder,"my items",func(): binder.show_binder()]]:
+		var view: Control = entry[0]
+		if not view.is_inside_tree():
+			view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+			add_child(view)
+		view.show()
+		entry[2].call()
+		for i in 4: await get_tree().process_frame
+		var tried := 0
+		for sc in view.find_children("*","ScrollContainer",true,false):
+			if not sc.is_visible_in_tree(): continue
+			var h: ScrollBar = sc.get_h_scroll_bar()
+			var v: ScrollBar = sc.get_v_scroll_bar()
+			var sideways := h.max_value-h.page>60
+			if not sideways and v.max_value-v.page<=60: continue
+			tried += 1
+			await _swipe_items(sc,sideways,entry[1])
+		check(tried>0,"%s has a scrollable list" % entry[1])
+		view.hide()
+	check(launched[0]==0,"swiping across PLAY never launches an event")
+	modes.show()
+	modes.show_screen("LIVE EVENTS")
+	for i in 4: await get_tree().process_frame
+	GameStore.profile.stamina = 100
+	for b in modes.find_children("*","Button",true,false):
+		var area := get_viewport().get_visible_rect()
+		if b.text.begins_with("PLAY") and not b.disabled and area.encloses(b.get_global_rect()):
+			touch(b.get_global_rect().get_center(),true)
+			touch(b.get_global_rect().get_center(),false)
+			break
+	check(launched[0]==1,"a plain tap on PLAY still launches it")
+	for view in [modes,store,binder]: view.queue_free()
+	await get_tree().process_frame
+
+# Bench trays both scroll and hand out cards for drag and drop.
+func _bench_cards() -> void:
+	var bench := ThemeFactory.bench_row(GameStore.player_instances.slice(0,30),func(_inst): pass)
+	bench.size = Vector2(900,190)
+	bench.position = Vector2(100,300)
+	add_child(bench)
+	for i in 3: await get_tree().process_frame
+	var from := Vector2(500,390)
+	touch(from,true)
+	drag(from,from-Vector2(200,0))
+	check(bench.scroll_horizontal>100 and not get_viewport().gui_is_dragging(),"sideways swipe scrolls a bench tray")
+	touch(from-Vector2(200,0),false)
+	await get_tree().process_frame
+	touch(from,true)
+	drag(from,from-Vector2(0,120))
+	check(get_viewport().gui_is_dragging(),"upward pull lifts a card out of the tray")
+	touch(from-Vector2(0,120),false)
+	bench.queue_free()
+	await get_tree().process_frame
+
+# Swipe starting on every kind of thing inside the list, including its buttons.
+func _swipe_items(sc: ScrollContainer, sideways: bool, title: String) -> void:
+	var pressed := [0]
+	var kinds := {}
+	var view := sc.get_global_rect().intersection(get_viewport().get_visible_rect())
+	for n in sc.find_children("*","Control",true,false):
+		if n.mouse_filter==Control.MOUSE_FILTER_IGNORE or n is ScrollBar: continue
+		var kind: String = n.get_class()
+		if kinds.has(kind) or not n.is_visible_in_tree(): continue
+		if not view.grow(-4).has_point(n.get_global_rect().get_center()): continue
+		kinds[kind] = n
+	var stuck := []
+	for kind in kinds:
+		var n: Control = kinds[kind]
+		if n is Button: n.pressed.connect(func(): pressed[0] += 1)
+		sc.scroll_horizontal = 0
+		sc.scroll_vertical = 0
+		await get_tree().process_frame
+		var from: Vector2 = n.get_global_rect().get_center()
+		var to := from-(Vector2(160,0) if sideways else Vector2(0,160))
+		touch(from,true)
+		drag(from,to)
+		touch(to,false)
+		await get_tree().process_frame
+		if (sc.scroll_horizontal if sideways else sc.scroll_vertical)<40: stuck.append(kind)
+		# Stop fling momentum before the next swipe, lifting elsewhere so it is not a tap.
+		touch(from,true)
+		drag(from,Vector2(-50,-50))
+		touch(Vector2(-50,-50),false)
+	check(stuck.is_empty() and not kinds.is_empty(),"%s scrolls from its items %s%s" % [title,kinds.keys(),"" if stuck.is_empty() else " STUCK ON "+str(stuck)])
+	check(pressed[0]==0,"%s swipes do not press buttons" % title)

@@ -54,6 +54,25 @@ var tex_cache: Dictionary = {}
 func _ready() -> void:
 	font_display = _load_font("res://assets/fonts/BebasNeue.ttf")
 	font_body = _load_font("res://assets/fonts/Oswald.ttf")
+	get_tree().node_added.connect(_make_swipeable)
+
+# Cards and buttons stop input by default, so a list could only be dragged by the gaps
+# between them. Passing it on lets a swipe scroll; a tap still reaches the button.
+func _make_swipeable(node: Node) -> void:
+	if node is ScrollContainer: node.scroll_deadzone = 12
+	if not node is Control or node.mouse_filter != Control.MOUSE_FILTER_STOP: return
+	if node is Slider or node is ScrollBar or node is SpinBox or node is LineEdit or node is TextEdit or node is ScrollContainer: return
+	var parent := node.get_parent()
+	while parent is Control:
+		if parent is ScrollContainer:
+			node.mouse_filter = Control.MOUSE_FILTER_PASS
+			return
+		parent = parent.get_parent()
+
+# Bench trays scroll sideways, so only an up or down pull picks a card up.
+func lifts_card(source: Control, pressed_at: Vector2) -> bool:
+	var pull := source.get_local_mouse_position()-pressed_at
+	return absf(pull.y) > absf(pull.x)
 
 func _load_font(path: String) -> Font:
 	if ResourceLoader.exists(path):
@@ -411,7 +430,8 @@ func bench_row(items: Array, select: Callable) -> ScrollContainer:
 		pick.flat = true
 		pick.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		pick.pressed.connect(select.bind(inst))
-		pick.set_drag_forwarding(func(_at: Vector2):
+		pick.set_drag_forwarding(func(at: Vector2):
+			if not lifts_card(pick,at): return null
 			pick.set_drag_preview(make_player_card(tpl, -1, false, Vector2(124,164)))
 			return inst["id"]
 		, Callable(), Callable())

@@ -48,7 +48,11 @@ var _def_bar: Control
 var _stick_base: Control
 var _stick_knob: PanelContainer
 var _banner_timer: Timer
-var _stick_dragging: bool = false
+var _stick_zone: Control
+var _stick_home: Rect2 # Resting place, relative to the lower-left corner.
+var _stick_center := Vector2.ZERO
+var _stick_touch := -1 # Finger that owns the stick, or -1.
+var _switch_button: Button
 
 var _name_layer: Control
 var _name_pool: Array = []
@@ -139,6 +143,14 @@ func _build_hud() -> void:
 		nl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_name_layer.add_child(nl)
 		_name_pool.append(nl)
+
+	# The whole left side steers. This sits below the buttons, so they win where they overlap.
+	_stick_zone = Control.new()
+	_stick_zone.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_stick_zone.anchor_right = .46
+	_stick_zone.offset_top = safe["top"]+66
+	_stick_zone.gui_input.connect(_on_stick_input.bind(_stick_zone))
+	add_child(_stick_zone)
 
 	# Projected Receiver Glossy Translucent Glass Circles Layer (S22 fidelity)
 	_rec_layer = Control.new()
@@ -267,6 +279,7 @@ func _build_hud() -> void:
 	var sb: float = float(safe["bottom"]) + 52.0
 	_stick_base.offset_left = sl; _stick_base.offset_top = -(sb + 172.0)
 	_stick_base.offset_right = sl + 172.0; _stick_base.offset_bottom = -sb
+	_stick_home = Rect2(sl,-(sb+172.0),172,172)
 	var stick_bg := Panel.new()
 	stick_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	stick_bg.add_theme_stylebox_override("panel", ThemeFactory.make_flat(Color(0.02, 0.03, 0.05, 0.42), Color(1, 1, 1, 0.38), 2, 86))
@@ -278,7 +291,7 @@ func _build_hud() -> void:
 	_stick_knob.position = Vector2(36, 36)
 	_stick_knob.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_stick_base.add_child(_stick_knob)
-	_stick_base.gui_input.connect(_on_stick_input)
+	_stick_base.gui_input.connect(_on_stick_input.bind(_stick_base))
 	add_child(_stick_base)
 
 	var sr: float = float(safe["right"]) + 16.0
@@ -295,7 +308,10 @@ func _build_hud() -> void:
 	_play_art.tooltip_text = "Show or hide play routes"
 	_play_art.pressed.connect(func(): sim._route_group.visible = not sim._route_group.visible)
 	var snap := _round_action(_presnap_bar,"SNAP",sr+175,sb,130)
-	snap.pressed.connect(func(): sim.snap_ball())
+	_on_touch(snap,func(): sim.snap_ball())
+	# Clear of SNAP and the play-art toggle, which share this corner before the snap.
+	_switch_button = _round_action(_presnap_bar,"SWITCH",sr+175,sb+142,108)
+	_on_touch(_switch_button,func(): sim.switch_defender())
 	var book := ThemeFactory.make_button("PLAYBOOK","metallic",15)
 	book.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	book.offset_left = -sr-147
@@ -317,6 +333,7 @@ func _build_hud() -> void:
 	_skill_report.position = Vector2(safe["left"]+20,106)
 	_skill_report.custom_minimum_size = Vector2(315,112)
 	_skill_report.add_theme_stylebox_override("panel",ThemeFactory.make_flat(Color("#100e12e4"),Color("#99999c"),2,0))
+	_skill_report.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_skill_report.hide()
 	add_child(_skill_report)
 	_skill_stat = ThemeFactory.make_label("",23,Color.WHITE,true)
@@ -344,7 +361,7 @@ func _build_hud() -> void:
 	ta_b.add_theme_color_override("font_color", Color.WHITE)
 	ta_b.add_theme_font_override("font", ThemeFactory.font_body)
 	ta_b.add_theme_font_size_override("font_size", 16)
-	ta_b.pressed.connect(func(): sim.throw_ball_away())
+	_on_touch(ta_b,func(): sim.throw_ball_away())
 	_qb_bar.add_child(ta_b)
 	add_child(_qb_bar)
 
@@ -367,11 +384,16 @@ func _build_hud() -> void:
 	_def_bar.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(_def_bar)
 	var switch := _round_action(_def_bar,"SWITCH",sr+45,sb+145,108)
-	switch.pressed.connect(func(): sim.switch_defender())
+	_on_touch(switch,func(): sim.switch_defender())
 	var dive := _round_action(_def_bar,"DIVE HIT",sr+150,sb,138)
-	dive.pressed.connect(func(): sim.defense_action("DIVE"))
+	_on_touch(dive,func(): sim.defense_action("DIVE"))
 	var swat := _round_action(_def_bar,"SWAT",sr+30,sb,96)
-	swat.pressed.connect(func(): sim.defense_action("SWAT"))
+	_on_touch(swat,func(): sim.defense_action("SWAT"))
+
+# Button.pressed only follows the first finger down, which is usually on the stick.
+func _on_touch(b: Button, action: Callable) -> void:
+	b.gui_input.connect(func(ev: InputEvent):
+		if ev is InputEventScreenTouch and ev.pressed: action.call())
 
 func _round_action(parent: Control, title: String, right: float, bottom: float, diameter: float) -> Button:
 	var b := Button.new()
@@ -417,22 +439,35 @@ func _make_timeout_pips() -> HBoxContainer:
 func _stick_curve(offset: Vector2) -> Vector2:
 	return offset.normalized()*clampf((offset.length()/56.0-.10)/.65,0,1)
 
-func _on_stick_input(ev: InputEvent) -> void:
-	var center := Vector2(86, 86)
-	if ev is InputEventMouseButton or ev is InputEventScreenTouch:
-		_stick_dragging = ev.pressed
-		if _stick_dragging:
-			var initial: Vector2 = (ev.position - center).limit_length(56.0)
-			_stick_knob.position = center + initial - Vector2(50, 50)
-			sim.stick_vec = _stick_curve(initial)
-		else:
-			_stick_knob.position = center - Vector2(50, 50)
-			sim.stick_vec = Vector2.ZERO
-	elif (ev is InputEventMouseMotion or ev is InputEventScreenDrag) and _stick_dragging:
-		var delta: Vector2 = ev.position - center
-		if delta.length() > 56.0: delta = delta.normalized() * 56.0
-		_stick_knob.position = center + delta - Vector2(50, 50)
-		sim.stick_vec = _stick_curve(delta)
+func _on_stick_input(ev: InputEvent, source: Control) -> void:
+	# Touch only: the emulated mouse belongs to whichever finger landed first.
+	if ev is InputEventScreenTouch:
+		if ev.pressed and _stick_touch == -1:
+			_stick_touch = ev.index
+			var at: Vector2 = source.get_global_transform()*ev.position
+			_stick_center = _stick_base.get_global_rect().get_center()
+			if at.distance_to(_stick_center) > 86.0:
+				_stick_center = at
+				_stick_base.global_position = at-_stick_base.size*.5
+			_steer(at)
+		elif not ev.pressed and ev.index == _stick_touch:
+			_release_stick()
+	elif ev is InputEventScreenDrag and ev.index == _stick_touch:
+		_steer(source.get_global_transform()*ev.position)
+
+func _steer(at: Vector2) -> void:
+	var offset := (at-_stick_center).limit_length(56.0)
+	_stick_knob.position = Vector2(36,36)+offset
+	sim.stick_vec = _stick_curve(offset)
+
+func _release_stick() -> void:
+	_stick_touch = -1
+	_stick_base.offset_left = _stick_home.position.x
+	_stick_base.offset_top = _stick_home.position.y
+	_stick_base.offset_right = _stick_home.end.x
+	_stick_base.offset_bottom = _stick_home.end.y
+	_stick_knob.position = Vector2(36,36)
+	if sim: sim.stick_vec = Vector2.ZERO
 
 # --- S21 / S21b AUTHENTIC PLAYCALL MODAL ---
 func _build_playcall_modal() -> void:
@@ -764,11 +799,11 @@ func _on_phase_changed(p: String) -> void:
 	_qb_bar.visible = (not on_def and p == "liveQB")
 	_runner_bar.visible = (not on_def and p == "liveRunner")
 	_def_bar.visible = (on_def and p in ["liveHandoff", "liveQB", "ballInAir", "liveRunner"])
-	_stick_base.visible = p in ["preSnap","liveQB","liveRunner","returnFlight"] or (on_def and p in ["liveHandoff","ballInAir"])
-	if not _stick_base.visible:
-		_stick_dragging = false
-		_stick_knob.position = Vector2(36, 36)
-		if sim: sim.stick_vec = Vector2.ZERO
+	_switch_button.visible = on_def
+	# Stay up through handoffs and passes so a held thumb is already steering the next runner.
+	_stick_base.visible = p in ["huddleBreak","preSnap","liveHandoff","liveQB","ballInAir","liveRunner","returnFlight"]
+	_stick_zone.visible = _stick_base.visible
+	if not _stick_base.visible: _release_stick()
 	_kick_overlay.visible = (p == "kickingWedge")
 	_aim_dragging = false
 	if _kick_overlay.visible: _kick_wedge.queue_redraw()
