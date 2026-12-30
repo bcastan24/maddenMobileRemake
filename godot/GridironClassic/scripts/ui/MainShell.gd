@@ -48,6 +48,10 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_build_shell()
 	GameStore.state_changed.connect(_refresh_shell)
+	GameStore.market_refreshed.connect(func():
+		if not is_instance_valid(_hud_coins): return
+		_hud_coins.text = "%d C" % GameStore.profile.coins
+		if _active_route=="AUCTIONS" and _shell_root.visible and not _store_view.busy(): _store_view.show_auctions())
 	GameStore.toast_emitted.connect(_show_toast)
 	GameStore.pack_reveal_ready.connect(_show_pack_reveal)
 	_refresh_shell()
@@ -115,11 +119,15 @@ func _capture_visual_shots() -> void:
 	await get_tree().process_frame
 	get_viewport().get_texture().get_image().save_png(out_dir + "/04_store.png")
 
-	var pulled := GameStore.open_pack("pack_legends", false)
-	if not pulled.is_empty():
-		_show_pack_reveal("LEGENDS PACK", pulled)
-		await get_tree().process_frame
-		await get_tree().process_frame
+	_store_view._pack_preview(GameStore.packs[3],false)
+	await _review_frame("51_preview")
+	var before_purchase: int = GameStore.profile.coins
+	_store_view.find_child("OpenPack",true,false).pressed.emit()
+	await get_tree().create_timer(.32).timeout
+	assert(_pack_overlay.visible and GameStore.profile.coins==before_purchase-GameStore.packs[3].costCoins)
+	print("Verified store confirmation and pack rip")
+	if _pack_overlay.visible:
+		await get_tree().create_timer(.55).timeout
 		get_viewport().get_texture().get_image().save_png(out_dir + "/20_backs.png")
 		# Reveal all cards inside overlay for screenshot inspection
 		for h in _pack_overlay.find_children("*", "Control", true, false):
@@ -146,6 +154,14 @@ func _capture_visual_shots() -> void:
 		_lineup_view._unit = unit
 		_lineup_view.show_lineup()
 		await _review_frame("promo_"+unit)
+	_navigate("MY ITEMS")
+	_lineup_view._open_inspector(GameStore.get_instance("test_uf_bo_99"))
+	await _review_frame("48_inspect")
+	_lineup_view._inspect_modal.find_child("FlipCard",true,false).pressed.emit()
+	await get_tree().create_timer(.25).timeout
+	await _review_frame("49_attributes")
+	_navigate("GAMEPLAN")
+	await _review_frame("50_gameplan")
 	_navigate("AUCTIONS")
 	_store_view._open_sell_modal()
 	await _review_frame("29_sale")
@@ -172,6 +188,7 @@ func _capture_visual_shots() -> void:
 	await get_tree().process_frame
 	for button in _pack_overlay.find_children("*","Button",true,false):
 		if button.text == "REVEAL ALL": button.pressed.emit()
+	await get_tree().create_timer(.55).timeout
 	await _review_frame("32_collectibles")
 	_pack_overlay.hide()
 	GameStore.start_new_season()
@@ -225,7 +242,7 @@ func _capture_visual_shots() -> void:
 	var pass_plays := GameStore.plays.filter(func(p): return p.get("shortTag", "") == "PASS")
 	var chosen_play: Dictionary = pass_plays[0] if not pass_plays.is_empty() else GameStore.plays[0]
 	_active_gameplay.select_play(chosen_play, true)
-	await get_tree().create_timer(.55).timeout
+	await get_tree().create_timer(1.05).timeout
 	await _review_frame("36_presnap")
 	hud._play_art.pressed.emit()
 	await get_tree().create_timer(.65).timeout
@@ -261,7 +278,7 @@ func _capture_visual_shots() -> void:
 	var run_plays := GameStore.plays.filter(func(p): return p.get("shortTag", "") == "RUN")
 	if not run_plays.is_empty():
 		_active_gameplay.select_play(run_plays[0], true)
-		await get_tree().process_frame
+		await get_tree().create_timer(.86).timeout
 		_active_gameplay.snap_ball()
 		await get_tree().create_timer(0.28).timeout
 		get_viewport().get_texture().get_image().save_png(out_dir + "/09_3d_handoff.png")
@@ -306,6 +323,10 @@ func _capture_visual_shots() -> void:
 		var tackler: Dictionary = _active_gameplay._find_player("LB2")
 		tackler["x"] = runner["x"]
 		tackler["y"] = runner["y"]+.6
+		tackler.vx = 0.0
+		tackler.vy = -4.0
+		tackler.stunned = 0.0
+		tackler.ratings.TAK = 99
 		await get_tree().create_timer(.39).timeout
 		assert(_active_gameplay.phase == "tackling")
 		await _review_frame("38_tackle")
@@ -324,7 +345,7 @@ func _capture_visual_shots() -> void:
 	get_viewport().get_texture().get_image().save_png(out_dir + "/10_defense_playbook.png")
 
 	_active_gameplay.select_play(_active_gameplay._default_play())
-	await get_tree().create_timer(.42).timeout
+	await get_tree().create_timer(.96).timeout
 	_active_gameplay.snap_ball()
 	await get_tree().create_timer(.25).timeout
 	assert(_active_gameplay._player_nodes.has(_active_gameplay._controlled_def_id))
@@ -414,19 +435,20 @@ func _build_shell() -> void:
 	main_v.add_theme_constant_override("separation", 0)
 	_shell_root.add_child(main_v)
 
-	var safe := ThemeFactory.get_safe_margins(Vector2(1280, 720))
+	var safe := ThemeFactory.get_safe_margins(get_viewport_rect().size)
 
 	# Gunmetal Top HUD (full-width background, interactive controls inset inside safe area)
 	var hud_panel := PanelContainer.new()
 	hud_panel.custom_minimum_size = Vector2(0, 60)
 	var sb_hud := ThemeFactory.make_9patch("res://assets/ui/chrome_top_hud.png", 6)
+	sb_hud.content_margin_top = safe.top
 	sb_hud.content_margin_left = safe["left"]
 	sb_hud.content_margin_right = safe["right"]
 	hud_panel.add_theme_stylebox_override("panel", sb_hud)
 	var hud_h := HBoxContainer.new()
 	hud_h.add_theme_constant_override("separation", 12)
 	var menu_b := ThemeFactory.make_button("☰", "metallic", 16)
-	menu_b.custom_minimum_size = Vector2(40, 34)
+	menu_b.custom_minimum_size = Vector2(46, 46)
 	menu_b.pressed.connect(func(): _toggle_drawer(not _drawer_open))
 	hud_h.add_child(menu_b)
 
@@ -457,10 +479,16 @@ func _build_shell() -> void:
 		_ratings.add_child(VSeparator.new())
 		_ratings.add_child(rating)
 	hud_h.add_child(_ratings)
+	_hud_ovr.mouse_filter = Control.MOUSE_FILTER_STOP
+	_hud_ovr.custom_minimum_size.y = 44
+	_hud_ovr.gui_input.connect(func(ev):
+		if ev is InputEventMouseButton and ev.pressed:
+			var totals := GameStore.computed_ovr
+			_show_toast("TEAM RATINGS","OFFENSE  %d     DEFENSE  %d     SPECIAL  %d" % [totals.off,totals.def,totals.st],false))
 
 	for util in [["✉", "INBOX & NEWS"], ["🏆", "TROPHY ROOM"], ["⚙", "SETTINGS"]]:
 		var ub := ThemeFactory.make_button(util[0], "metallic", 14)
-		ub.custom_minimum_size = Vector2(34, 34)
+		ub.custom_minimum_size = Vector2(44, 44)
 		ub.pressed.connect(func(): _navigate(util[1]))
 		hud_h.add_child(ub)
 	hud_panel.add_child(hud_h)
@@ -472,7 +500,11 @@ func _build_shell() -> void:
 	# Content Slot
 	_content_slot = Control.new()
 	_content_slot.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	main_v.add_child(_content_slot)
+	var content := MarginContainer.new()
+	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	content.add_theme_constant_override("margin_bottom",int(safe.bottom))
+	content.add_child(_content_slot)
+	main_v.add_child(content)
 
 	var lb_script = load("res://scripts/ui/LineupBinderView.gd")
 	_lineup_view = Control.new(); _lineup_view.set_script(lb_script); _lineup_view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -499,7 +531,8 @@ func _build_shell() -> void:
 	_drawer_panel = PanelContainer.new(); _drawer_panel.visible = false
 	_drawer_panel.set_anchors_preset(Control.PRESET_LEFT_WIDE)
 	_drawer_panel.offset_left = safe["left"]
-	_drawer_panel.offset_top = 62; _drawer_panel.offset_right = safe["left"] + 316
+	_drawer_panel.offset_bottom = -safe.bottom
+	_drawer_panel.offset_top = 62 + safe.top; _drawer_panel.offset_right = safe["left"] + 316
 	_drawer_panel.add_theme_stylebox_override("panel", ThemeFactory.make_flat(ThemeFactory.C_SURFACE, ThemeFactory.C_BORDER, 1, 0))
 	_shell_root.add_child(_drawer_panel)
 
@@ -528,6 +561,7 @@ func _build_shell() -> void:
 	add_child(_toast_panel)
 
 func _refresh_shell() -> void:
+	if is_instance_valid(_active_gameplay) and not _active_gameplay.is_queued_for_deletion(): return
 	var in_app: bool = GameStore.is_authenticated and GameStore.profile.get("onboardingStep", "") == "complete"
 	_onboarding_node.visible = not in_app
 	_shell_root.visible = in_app
@@ -581,7 +615,7 @@ func _toggle_drawer(open: bool) -> void:
 		hdr.add_theme_stylebox_override("panel", ThemeFactory.make_flat(ThemeFactory.C_SURFACE_RAISED, ThemeFactory.C_BORDER, 1, 0))
 		var hh := HBoxContainer.new(); hh.add_theme_constant_override("separation", 8)
 		var cr := TextureRect.new(); cr.texture = ThemeFactory.get_tex("res://assets/teams/%s.png" % GameStore.profile.get("favoriteTeam", "KC"))
-		cr.custom_minimum_size = Vector2(34, 34); cr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; cr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		cr.custom_minimum_size = Vector2(44, 44); cr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; cr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		hh.add_child(cr)
 		var hv := VBoxContainer.new(); hv.add_theme_constant_override("separation", 0)
 		hv.add_child(ThemeFactory.make_label("%s  ·  %d OVR" % [GameStore.profile.get("displayName", "COACH"), int(GameStore.computed_ovr.get("team", 61))], 12, Color.WHITE))
@@ -660,18 +694,23 @@ func _show_pack_reveal(title: String, items: Array) -> void:
 			front.scale.x = 0.04
 			front.visible = true
 			front.create_tween().tween_property(front, "scale:x", 1.0, 0.2).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-			if it["kind"] == "player" and it["tpl"]["tier"] in ["elite", "master"]: AudioFX.play_sfx("elite_pull")
+			if it["kind"] == "player" and it["tpl"]["tier"] in ["elite", "master"]:
+				AudioFX.play_sfx("elite_pull")
+				front.modulate = Color(2.4,1.35,.65)
+				front.create_tween().tween_property(front,"modulate",Color.WHITE,.37)
 		)
 		holder.add_child(front); holder.add_child(back)
 		cards_row.add_child(holder)
+		holder.modulate.a = 0
+		var fan := holder.create_tween()
+		fan.tween_interval(.035*idx)
+		fan.tween_property(holder,"modulate:a",1.0,.12)
 
 	var bot := HBoxContainer.new(); bot.alignment = BoxContainer.ALIGNMENT_CENTER; bot.add_theme_constant_override("separation", 14)
 	var rev_all := ThemeFactory.make_button("REVEAL ALL", "primary", 14)
 	rev_all.pressed.connect(func():
 		for h in cards_row.get_children():
-			h.get_child(0).visible = true
-			h.get_child(1).visible = false
-		AudioFX.play_sfx("elite_pull")
+			if h.get_child(1).visible: h.get_child(1).pressed.emit()
 	)
 	var sets := ThemeFactory.make_button("GO TO SETS", "metallic", 18, ThemeFactory.C_ACCENT_TEXT)
 	sets.visible = false

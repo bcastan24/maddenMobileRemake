@@ -7,6 +7,7 @@ var _subnav_row: HBoxContainer
 var _pitch_root: VBoxContainer
 var _boost_lbl: Label
 var _swap_modal: PanelContainer
+const Ratings = preload("res://scripts/gameplay/Ratings.gd")
 var _inspect_modal: PanelContainer
 
 var _binder_tab: String = "Players"
@@ -39,10 +40,10 @@ func _build_lineup_ui() -> void:
 	tint.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(tint)
 
-	var safe := ThemeFactory.get_safe_margins(Vector2(1280, 720))
+	var safe := ThemeFactory.get_safe_margins(get_viewport_rect().size)
 	var root_v := VBoxContainer.new()
 	root_v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	root_v.offset_left = safe["left"]; root_v.offset_right = -safe["right"]; root_v.offset_bottom = -safe["bottom"]
+	root_v.offset_left = safe["left"]; root_v.offset_right = -safe["right"]; root_v.offset_bottom = 0
 	root_v.add_theme_constant_override("separation", 6)
 	add_child(root_v)
 
@@ -256,24 +257,78 @@ func _open_swap_modal(slot_k: String, chosen: Dictionary = {}) -> void:
 func _open_inspector(inst: Dictionary) -> void:
 	for c in _inspect_modal.get_children(): c.queue_free()
 	var tpl: Dictionary = GameStore.player_by_id.get(inst["templateId"], {})
-	var h := HBoxContainer.new(); h.add_theme_constant_override("separation", 18)
-	h.add_child(ThemeFactory.make_player_card(tpl, -1, false, Vector2(146, 200)))
-
-	var rv := VBoxContainer.new(); rv.size_flags_horizontal = Control.SIZE_EXPAND_FILL; rv.add_theme_constant_override("separation", 8)
-	rv.add_child(ThemeFactory.make_label("%s %s #%d" % [tpl["firstName"].to_upper(), tpl["lastName"].to_upper(), int(tpl["jerseyNumber"])], 22, Color.WHITE, true))
-	rv.add_child(ThemeFactory.make_label("%s · %s · %s" % [tpl["programName"], tpl["era"], tpl["teamAbbr"]], 12, ThemeFactory.TIER_COLORS.get(tpl["tier"], Color.WHITE)))
-
-	var sg := GridContainer.new(); sg.columns = 4; sg.add_theme_constant_override("h_separation", 8); sg.add_theme_constant_override("v_separation", 6)
-	var st: Dictionary = tpl.get("stats", {})
-	for k in ["SPD", "STR", "AGI", "ACC", "AWR", "CAT", "THP", "TAK"]:
-		var sp := PanelContainer.new(); sp.add_theme_stylebox_override("panel", ThemeFactory.make_flat(ThemeFactory.C_BG, ThemeFactory.C_BORDER, 1, 2))
-		var sv := int(st.get(k, 60))
-		sp.add_child(ThemeFactory.make_label("%s %d" % [k, sv], 12, ThemeFactory.C_SUCCESS_TEXT if sv >= 90 else Color.WHITE))
-		sg.add_child(sp)
-	rv.add_child(sg)
-
+	_inspect_modal.offset_left = -454
+	_inspect_modal.offset_right = 454
+	_inspect_modal.offset_top = -225
+	_inspect_modal.offset_bottom = 225
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation",22)
+	var active: bool = inst.get("status")=="roster"
+	var boosts: Array = GameStore.computed_ovr.boosts if active else []
+	var raw := Ratings.resolve(tpl)
+	var effective := Ratings.resolve(tpl,boosts)
+	var slot = GameStore.lineup_slots.find_key(inst.id)
+	var frame := Control.new()
+	frame.custom_minimum_size = Vector2(302,406)
+	frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	frame.pivot_offset = frame.custom_minimum_size*.5
+	h.add_child(frame)
+	var face := ThemeFactory.make_player_card(tpl,GameStore.computed_ovr.eff.get(slot,-1),false,frame.custom_minimum_size)
+	frame.add_child(face)
+	var back := PanelContainer.new()
+	back.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	back.add_theme_stylebox_override("panel",ThemeFactory.make_flat(Color("#101922"),ThemeFactory.TIER_COLORS[tpl.tier],3,3))
+	var list := VBoxContainer.new()
+	list.add_child(ThemeFactory.make_label(tpl.lastName.to_upper()+"   /   "+tpl.position,24,Color.WHITE,true))
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	for key in effective:
+		var estimated: bool = not tpl.stats.has(key) and key not in ["POW","CTH"]
+		var diff := int(effective[key])-int(raw[key])
+		var line := ThemeFactory.make_label("%s%s  %d%s" % [key,"*" if estimated else "",effective[key]," %+d"%diff if diff else ""],15,ThemeFactory.C_SUCCESS_TEXT if diff>0 else (ThemeFactory.C_DANGER if diff<0 else Color.WHITE),true)
+		line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		line.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		grid.add_child(line)
+	list.add_child(grid)
+	back.add_child(list)
+	frame.add_child(back)
+	back.hide()
+	var rv := VBoxContainer.new()
+	rv.alignment = BoxContainer.ALIGNMENT_CENTER
+	rv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rv.add_theme_constant_override("separation",14)
+	rv.add_child(ThemeFactory.make_label("%s %s   #%d" % [tpl.firstName.to_upper(),tpl.lastName.to_upper(),tpl.jerseyNumber],33,Color.WHITE,true))
+	rv.add_child(ThemeFactory.make_label("%s   /   %s   /   %s" % [tpl.teamAbbr,tpl.programName.to_upper(),tpl.tier.to_upper()],21,ThemeFactory.TIER_COLORS[tpl.tier],true))
+	var summary := GridContainer.new()
+	summary.columns = 4
+	for k in ["SPD","ACC","AGI","STR","AWR","CTH","THP","TAK"]:
+		var panel := PanelContainer.new()
+		panel.custom_minimum_size = Vector2(124,44)
+		panel.add_theme_stylebox_override("panel",ThemeFactory.make_flat(Color("#0b1018"),ThemeFactory.C_BORDER,1,0))
+		panel.add_child(ThemeFactory.make_label("%s    %d"%[k,effective[k]],19,ThemeFactory.C_SUCCESS_TEXT if effective[k]>raw[k] else Color.WHITE,true))
+		summary.add_child(panel)
+	rv.add_child(summary)
+	var aura := "LINEUP BOOST    %+d %s" % [tpl.boostAmount,tpl.boostStat] if tpl.get("boostStat") else "NO LINEUP BOOST"
+	rv.add_child(ThemeFactory.make_label(aura,18,ThemeFactory.C_SUCCESS_TEXT,true))
+	rv.add_child(ThemeFactory.make_label("* Estimated from related ratings or base OVR",16,ThemeFactory.C_MUTED))
+	var flip := ThemeFactory.make_button("FLIP CARD","primary",17)
+	flip.name = "FlipCard"
+	flip.pressed.connect(func():
+		flip.disabled = true
+		var anim := frame.create_tween()
+		anim.tween_property(frame,"scale:x",0.0,.09)
+		anim.tween_callback(func():
+			face.visible = not face.visible
+			back.visible = not face.visible)
+		anim.tween_property(frame,"scale:x",1.0,.09)
+		anim.tween_callback(func(): flip.disabled = false))
+	rv.add_child(flip)
 	var brow := HBoxContainer.new(); brow.add_theme_constant_override("separation", 8)
 	if inst["status"] == "bench":
+		var add := ThemeFactory.make_button("SETS","metallic",15)
+		add.pressed.connect(func(): _inspect_modal.hide(); route_requested.emit("SETS"))
+		brow.add_child(add)
 		var qb := ThemeFactory.make_button("QUICKSELL %d" % int(tpl["quicksellCoins"]), "danger", 13)
 		qb.pressed.connect(func(): GameStore.quicksell_items([inst["id"]], []); _inspect_modal.visible = false; show_binder())
 		brow.add_child(qb)

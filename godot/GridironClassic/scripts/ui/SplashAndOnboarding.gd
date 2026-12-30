@@ -36,7 +36,7 @@ func _build_splash() -> void:
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
 
-	var safe := ThemeFactory.get_safe_margins(Vector2(1280, 720))
+	var safe := ThemeFactory.get_safe_margins(get_viewport_rect().size)
 	var title := VBoxContainer.new()
 	title.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
 	title.offset_left = -595 - safe["right"]

@@ -33,6 +33,7 @@ var computed_ovr: Dictionary = {"team": 61, "off": 61, "def": 61, "st": 61, "boo
 var collectibles_inv: Dictionary = {}
 var set_progress: Dictionary = {}
 var completed_event_ids: Array = []
+signal market_refreshed
 var auction_listings: Array = []
 var gameplan_play_ids: Array = []
 var h2h_matches: Array = []
@@ -57,6 +58,9 @@ func _process(delta: float) -> void:
 	if _stamina_accum >= 1.0:
 		_stamina_accum -= 1.0
 		_refresh_stamina_clock()
+		var now := int(Time.get_unix_time_from_system())
+		if now >= profile.get("nextMarket",0) or auction_listings.any(func(lot): return lot.status=="active" and lot.expiresAt<=now):
+			refresh_auction_market()
 
 func _load_catalog() -> void:
 	var f = FileAccess.open(CATALOG_PATH, FileAccess.READ)
@@ -77,7 +81,19 @@ func _load_catalog() -> void:
 	for c in collectibles:
 		collectible_by_id[c["id"]] = c
 	packs = parsed.get("packs", [])
+	# Rolling local promo. Only pack pulls use these windows, never owned cards.
+	_refresh_promo()
 	sets = parsed.get("sets", [])
+	for item in sets:
+		if item.id=="set_trophy_silver": item.rewardCollectibleId = "trophy_silver"
+		if item.id=="set_gold_upgrade": item.category = "Upgrades"
+		if item.category=="Events": item.category = "Live Events"
+	sets.append({"id":"wheel_pro","title":"Wheel of Packs","description":"Exchange three Silver Trophies for a Pro Pack. Refreshes every four hours.","category":"Wheel","reqKind":"collectible","reqId":"trophy_silver","reqCount":3,"rewardPackId":"pack_pro","rewardCoins":0,"isRepeatable":true,"cooldown":14400})
+	sets.append({"id":"league_upgrade","title":"League Trophy Exchange","description":"Exchange four Gold Trophies for one Elite Trophy.","category":"Leagues","reqKind":"collectible","reqId":"trophy_gold","reqCount":4,"rewardCollectibleId":"trophy_elite","rewardCoins":0,"isRepeatable":true})
+	for club in teams:
+		var eligible := players.any(func(card): return card.teamAbbr==club.abbr and card.tier=="silver")
+		if eligible:
+			sets.append({"id":"club_"+club.abbr,"title":club.name+" Team Set","description":"Trade two "+club.abbr+" Silver players for a Pro Pack.","category":"Team Sets","reqKind":"player","reqTier":"silver","reqTeam":club.abbr,"reqCount":2,"rewardPackId":"pack_pro","rewardCoins":0,"isRepeatable":false})
 	live_events = parsed.get("liveEvents", [])
 	plays = parsed.get("plays", [])
 	achievements = parsed.get("achievements", []).duplicate(true)
@@ -220,25 +236,27 @@ func _refresh_stamina_clock() -> void:
 		profile["staminaUpdatedAt"] = now_sec
 		return
 	var elapsed := now_sec - int(profile.get("staminaUpdatedAt", now_sec))
-	if elapsed >= 600:
-		var gained := mini(mx - cur, int(elapsed / 600))
+	if elapsed >= 300:
+		var gained := mini(mx - cur, int(elapsed / 300))
 		profile["stamina"] = cur + gained
-		profile["staminaUpdatedAt"] = int(profile["staminaUpdatedAt"]) + gained * 600
+		profile["staminaUpdatedAt"] = int(profile["staminaUpdatedAt"]) + gained * 300
 		save_game()
-		state_changed.emit()
+
 
 func stamina_timer_text() -> String:
 	var cur := int(profile.get("stamina", 20))
 	var mx := int(profile.get("staminaMax", 20))
 	if cur >= mx:
 		return "FULL"
-	var rem := maxi(0, 600 - (int(Time.get_unix_time_from_system()) - int(profile.get("staminaUpdatedAt", 0))))
+	var rem := maxi(0, 300 - (int(Time.get_unix_time_from_system()) - int(profile.get("staminaUpdatedAt", 0))))
 	return "%d:%02d" % [int(rem / 60), rem % 60]
 
 func spend_stamina(cost: int) -> bool:
+	_refresh_stamina_clock()
 	if int(profile.get("stamina", 0)) < cost:
 		toast_emitted.emit("Low Stamina", "Need %d Stamina. Tap + to refill for 100 Cash." % cost, true)
 		return false
+	if profile.stamina == profile.staminaMax: profile.staminaUpdatedAt = int(Time.get_unix_time_from_system())
 	profile["stamina"] = int(profile["stamina"]) - cost
 	save_game()
 	state_changed.emit()
@@ -427,28 +445,83 @@ func quicksell_items(player_ids: Array, col_ids: Array) -> int:
 	return total
 
 # --- Packs ---
-func open_pack(pack_id: String, use_cash: bool, free: bool = false) -> Array:
-	var pack_def: Dictionary = packs[1]
-	for p in packs:
-		if p["id"] == pack_id:
-			pack_def = p
-			break
-	if not free:
-		if use_cash:
-			var cc := int(pack_def.get("costCash", 0))
-			if cc <= 0 or int(profile["cash"]) < cc: return []
-			profile["cash"] = int(profile["cash"]) - cc
-		else:
-			var co := int(pack_def.get("costCoins", 0))
-			if co <= 0 or int(profile["coins"]) < co: return []
-			profile["coins"] = int(profile["coins"]) - co
+func _refresh_promo() -> void:
+	var period := 48*3600
+	var round_id := floori(Time.get_unix_time_from_system()/period)
+	var featured := players.filter(func(card): return card.programName=="TOTW" and card.tier=="elite")
+	if featured.is_empty(): return
+	for i in range(featured.size()):
+		var start := round_id+posmod(i-round_id,featured.size())
+		featured[i].availableFrom = start*period
+		featured[i].availableUntil = (start+1)*period
 
+func available(item: Dictionary) -> bool:
+	var now := int(Time.get_unix_time_from_system())
+	return now>=int(item.get("availableFrom",0)) and now<int(item.get("availableUntil",item.get("expiresAt",4102444800)))
+
+func set_locked(item: Dictionary) -> bool:
+	var prog: Dictionary = set_progress.get(item.id,{})
+	return not available(item) or (not item.isRepeatable and prog.get("done",0)>0) or prog.get("readyAt",0)>Time.get_unix_time_from_system()
+
+func eligible_players(item: Dictionary) -> Array:
+	var result := []
+	for inst in player_instances:
+		if inst.status!="bench": continue
+		var tpl: Dictionary = player_by_id[inst.templateId]
+		if item.get("reqTeam","")!="" and tpl.teamAbbr!=item.reqTeam: continue
+		if item.get("reqId","")!="" and tpl.id!=item.reqId: continue
+		if item.get("reqTier","")!="" and tpl.tier!=item.reqTier: continue
+		result.append(inst)
+	result.sort_custom(func(a,b): return player_by_id[a.templateId].baseOvr < player_by_id[b.templateId].baseOvr)
+	return result
+
+func purchase_pack(pack_id: String, cash: bool) -> String:
+	for pack in packs:
+		if pack.id!=pack_id or not available(pack): continue
+		var key := "cash" if cash else "coins"
+		var cost := int(pack.costCash if cash else pack.costCoins)
+		if cost<=0 or profile[key]<cost: break
+		profile[key] -= cost
+		var receipt := seal_pack(pack_id)
+		state_changed.emit()
+		return receipt
+	return ""
+
+func seal_pack(pack_id: String, unlocks_at: int = 0) -> String:
+	var receipt := "%d_%d" % [Time.get_ticks_msec(),randi()]
+	if not profile.has("unopened"): profile.unopened = []
+	profile.unopened.append({"id":receipt,"pack":pack_id,"unlocksAt":unlocks_at})
+	save_game()
+	return receipt
+
+func open_sealed(receipt: String) -> Array:
+	for item in profile.get("unopened",[]):
+		if item.id!=receipt or item.unlocksAt>Time.get_unix_time_from_system(): continue
+		profile.unopened.erase(item)
+		var items := open_pack(item.pack,false,true)
+		if items.is_empty():
+			profile.unopened.append(item)
+			save_game()
+		return items
+	return []
+
+func open_pack(pack_id: String, use_cash: bool, free: bool = false) -> Array:
+	if not free:
+		var receipt := purchase_pack(pack_id,use_cash)
+		return open_sealed(receipt) if receipt!="" else []
+	var pack_def := {}
+	for pack in packs:
+		if pack.id==pack_id: pack_def = pack
+	if pack_def.is_empty(): return []
+	_refresh_promo()
+	var eligible := players.filter(available)
+	if eligible.is_empty(): return []
 	var era: String = pack_def.get("eraFilter", "")
-	var era_pool := players.filter(func(x): return era.is_empty() or x["era"] == era)
+	var era_pool := eligible.filter(func(x): return era.is_empty() or x["era"] == era)
 	var elites := era_pool.filter(func(x): return x["tier"] in ["elite", "master"])
-	var golds := players.filter(func(x): return x["tier"] == "gold")
-	var silvers := players.filter(func(x): return x["tier"] == "silver")
-	var bronzes := players.filter(func(x): return x["tier"] == "bronze")
+	var golds := eligible.filter(func(x): return x["tier"] == "gold")
+	var silvers := eligible.filter(func(x): return x["tier"] == "silver")
+	var bronzes := eligible.filter(func(x): return x["tier"] == "bronze")
 
 	var pulled: Array = []
 	if pack_def.get("guaranteedElite", false) and not elites.is_empty():
@@ -468,7 +541,7 @@ func open_pack(pack_id: String, use_cash: bool, free: bool = false) -> Array:
 	while pulled.size() < int(pack_def.get("cardCount", 5)):
 		var r := randf()
 		var pool = elites if r < 0.05 else (golds if r < 0.25 else (silvers if r < 0.65 else bronzes))
-		if pool.is_empty(): pool = silvers
+		if pool.is_empty(): pool = eligible
 		var pick = pool[randi() % pool.size()]
 		var inst := {"id": "inst_%d_%d" % [Time.get_ticks_msec(), randi()], "templateId": pick["id"], "status": "bench"}
 		player_instances.append(inst)
@@ -488,6 +561,7 @@ func open_pack(pack_id: String, use_cash: bool, free: bool = false) -> Array:
 
 # --- Sets ---
 func slot_set_item(set_def: Dictionary, slot_idx: int, player_id: String = "") -> bool:
+	if set_locked(set_def): return false
 	if slot_idx < 1 or slot_idx > int(set_def["reqCount"]): return false
 	var sid: String = set_def["id"]
 	var prog: Dictionary = set_progress.get(sid, {"slots": {}, "done": 0})
@@ -502,20 +576,15 @@ func slot_set_item(set_def: Dictionary, slot_idx: int, player_id: String = "") -
 			prog["slots"][str(slot_idx)] = {"kind": "collectible", "id": cid}
 			set_progress[sid] = prog
 			save_game()
-			state_changed.emit()
 			return true
 	else:
-		var req_tier: String = set_def["reqTier"]
-		for i in range(player_instances.size()):
-			var inst: Dictionary = player_instances[i]
-			if not player_id.is_empty() and inst["id"] != player_id: continue
-			if inst["status"] == "bench" and player_by_id.get(inst["templateId"], {}).get("tier") == req_tier:
-				player_instances[i]["status"] = "setLocked"
-				prog["slots"][str(slot_idx)] = {"kind": "player", "id": inst["id"]}
-				set_progress[sid] = prog
-				save_game()
-				state_changed.emit()
-				return true
+		for inst in eligible_players(set_def):
+			if player_id!="" and inst.id!=player_id: continue
+			inst.status = "setLocked"
+			prog.slots[str(slot_idx)] = {"kind":"player","id":inst.id}
+			set_progress[sid] = prog
+			save_game()
+			return true
 	return false
 
 func auto_add_set(set_def: Dictionary) -> void:
@@ -537,12 +606,11 @@ func unslot_set(set_def: Dictionary, slot_idx: int) -> void:
 	prog["slots"].erase(key)
 	set_progress[sid] = prog
 	save_game()
-	state_changed.emit()
 
 func claim_set(set_def: Dictionary) -> void:
 	var sid: String = set_def["id"]
 	var prog: Dictionary = set_progress.get(sid, {"slots": {}, "done": 0})
-	if prog["slots"].size() < int(set_def["reqCount"]):
+	if set_locked(set_def) or prog.slots.size()!=int(set_def.reqCount):
 		return
 	for key in prog["slots"].keys():
 		var item = prog["slots"][key]
@@ -550,11 +618,14 @@ func claim_set(set_def: Dictionary) -> void:
 			for i in range(player_instances.size()):
 				if player_instances[i]["id"] == item["id"]:
 					player_instances[i]["status"] = "quicksold"
+	prog.readyAt = int(Time.get_unix_time_from_system())+int(set_def.get("cooldown",0))
 	prog["slots"] = {}
 	prog["done"] = int(prog["done"]) + 1
 	set_progress[sid] = prog
 	_inc_achievement("master_sets_3", 1)
-	award_rewards(int(set_def["rewardCoins"]), 0, 150, "", set_def.get("rewardPlayerId", ""))
+	var prize: String = set_def.get("rewardCollectibleId","")
+	award_rewards(int(set_def["rewardCoins"]), 0, 150, prize, set_def.get("rewardPlayerId", ""))
+	if prize!="": pack_reveal_ready.emit(set_def.title,[{"kind":"collectible","templateId":prize}])
 	if not set_def.get("rewardPackId", "").is_empty():
 		var pulled := open_pack(set_def["rewardPackId"], false, true)
 		pack_reveal_ready.emit(set_def["title"], pulled)
@@ -566,9 +637,22 @@ func claim_set(set_def: Dictionary) -> void:
 # --- Auctions ---
 func refresh_auction_market() -> void:
 	var now_sec := int(Time.get_unix_time_from_system())
-	for i in range(auction_listings.size()):
-		if auction_listings[i]["status"] == "active" and int(auction_listings[i]["expiresAt"]) <= now_sec:
-			auction_listings[i]["status"] = "sold" if not auction_listings[i]["highestBidder"].is_empty() else "expired"
+	var batch: bool = now_sec>=profile.get("nextMarket",0)
+	if batch: profile.nextMarket = now_sec + 300
+	for lot in auction_listings:
+		if lot.status!="active": continue
+		if lot.expiresAt<=now_sec:
+			lot.status = "expired" if lot.highestBidder=="" else "sold"
+			continue
+		if not batch: continue
+		if lot.seller=="local" and lot.highestBidder=="" and randf()<.18:
+			lot.highestBidder = "bot"
+			lot.currentBid = lot.startPrice
+		elif lot.highestBidder=="local" and lot.currentBid+250<lot.buyNowPrice and randf()<.23:
+			_outbid(lot)
+		elif lot.seller!="local" and lot.highestBidder=="" and randf()<.45:
+			lot.status = "expired"
+	auction_listings = auction_listings.filter(func(lot): return lot.status=="active" or (not lot.claimed and (lot.seller=="local" or lot.highestBidder=="local")) or lot.expiresAt>now_sec and lot.get("outbid",false))
 	var active_count := 0
 	for lot in auction_listings:
 		if lot["status"] == "active": active_count += 1
@@ -591,43 +675,72 @@ func refresh_auction_market() -> void:
 		})
 		active_count += 1
 	save_game()
-	state_changed.emit()
+	market_refreshed.emit()
+
+func _outbid(lot: Dictionary) -> void:
+	if lot.highestBidder!="local": return
+	profile.coins += int(lot.currentBid)
+	lot.highestBidder = "bot"
+	lot.currentBid += 250
+	lot.outbid = true
+	toast_emitted.emit("Outbid","Your bid has been refunded.",true)
 
 func bid_auction(lot_id: String, amt: int) -> void:
-	for i in range(auction_listings.size()):
-		if auction_listings[i]["id"] == lot_id and auction_listings[i]["status"] == "active":
-			if int(profile["coins"]) < amt: return
-			if auction_listings[i]["highestBidder"] == "local":
-				profile["coins"] = int(profile["coins"]) + int(auction_listings[i]["currentBid"])
-			profile["coins"] = int(profile["coins"]) - amt
-			auction_listings[i]["currentBid"] = amt
-			auction_listings[i]["highestBidder"] = "local"
-			toast_emitted.emit("Bid Placed", "Leading bid at %d Coins." % amt, false)
-			save_game()
-			state_changed.emit()
-			return
+	_purchase(lot_id,amt,false)
 
 func buy_now_auction(lot_id: String) -> void:
-	for i in range(auction_listings.size()):
-		if auction_listings[i]["id"] == lot_id and auction_listings[i]["status"] == "active":
-			var price := int(auction_listings[i]["buyNowPrice"])
-			if int(profile["coins"]) < price: return
-			profile["coins"] = int(profile["coins"]) - price
-			auction_listings[i]["currentBid"] = price
-			auction_listings[i]["highestBidder"] = "local"
-			auction_listings[i]["status"] = "sold"
-			auction_listings[i]["claimed"] = true
-			player_instances.append({"id": "inst_%d_%d" % [Time.get_ticks_msec(), randi()], "templateId": auction_listings[i]["templateId"], "status": "bench"})
-			toast_emitted.emit("Auction Won!", "Purchased for %d Coins!" % price, false)
-			AudioFX.play_sfx("elite_pull")
+	_purchase(lot_id,0,true)
+
+func _purchase(lot_id: String, amt: int, buy: bool) -> void:
+	for lot in auction_listings:
+		if lot.id!=lot_id or lot.seller=="local" or lot.status!="active" or lot.expiresAt<=Time.get_unix_time_from_system(): continue
+		if buy: amt = int(lot.buyNowPrice)
+		elif amt<lot.startPrice or amt<=lot.currentBid or amt>=lot.buyNowPrice: return
+		var cost := amt-(int(lot.currentBid) if lot.highestBidder=="local" else 0)
+		if profile.coins<cost:
+			toast_emitted.emit("Insufficient coins","You need %d more coins." % (cost-profile.coins),true)
+			return
+		profile.coins -= cost
+		lot.currentBid = amt
+		lot.highestBidder = "local"
+		lot.outbid = false
+		if buy:
+			lot.status = "sold"
+			claim_auction(lot.id)
+		else:
+			toast_emitted.emit("Leading bid","%d coins held until settlement." % amt,false)
 			save_game()
 			state_changed.emit()
-			return
+		return
+
+func claim_auction(lot_id: String) -> void:
+	for lot in auction_listings:
+		if lot.id!=lot_id or lot.status=="active" or lot.claimed: continue
+		var message := "Player returned to your bench."
+		if lot.seller=="local":
+			var inst := get_instance(lot.instId)
+			if inst.get("status")!="auction": return
+			inst.status = "bench"
+			if lot.status=="sold":
+				inst.status = "sold"
+				var payout := floori(lot.currentBid*.9)
+				profile.coins += payout
+				message = "%d coins credited after 10%% tax." % payout
+		elif lot.highestBidder=="local" and lot.status=="sold":
+			player_instances.append({"id":"won_"+lot.id,"templateId":lot.templateId,"status":"bench"})
+			message = "Player added to your bench."
+		else: return
+		lot.claimed = true
+		toast_emitted.emit("Auction settled",message,false)
+		save_game()
+		state_changed.emit()
+		return
 
 func post_auction(inst_id: String, start_p: int, bin_p: int, hours: int) -> bool:
-	if start_p < 100 or bin_p <= start_p: return false
+	if hours not in [4,8,12,24] or start_p < 100 or bin_p <= start_p: return false
 	for i in range(player_instances.size()):
 		if player_instances[i]["id"] == inst_id and player_instances[i]["status"] == "bench":
+			if not player_by_id[player_instances[i].templateId].get("isAuctionable",true): return false
 			player_instances[i]["status"] = "auction"
 			var now_sec := int(Time.get_unix_time_from_system())
 			auction_listings.push_front({
@@ -665,6 +778,13 @@ func complete_live_event(ev: Dictionary, won: bool, pass_yds: int, rush_yds: int
 		award_rewards(100, 0, 25)
 	save_game()
 
+func record_call(play: Dictionary) -> void:
+	var history: Array = profile.get("history",[])
+	history.push_front(play.id)
+	if history.size()>10: history.pop_back()
+	profile.history = history
+	save_game()
+
 func toggle_gameplan(play_id: String) -> void:
 	if play_id in gameplan_play_ids:
 		gameplan_play_ids.erase(play_id)
@@ -693,16 +813,22 @@ func start_h2h_match(opp_name: String, abbr: String, ovr: int) -> Dictionary:
 
 func complete_h2h_drive(match_id: String, points: int) -> void:
 	for i in range(h2h_matches.size()):
-		if h2h_matches[i]["id"] == match_id:
+		if h2h_matches[i]["id"] == match_id and h2h_matches[i].status=="active":
 			h2h_matches[i]["userScore"] = int(h2h_matches[i]["userScore"]) + points
-			var opp_pts: int = (int([3, 7].pick_random()) if randf() < 0.35 else 0)
+			var call: Dictionary = plays.filter(func(play): return play.category in ["Run","Short Pass","Long Pass","Play Action"]).pick_random()
+			record_call(call)
+			var opp_pts: int = int([3,7].pick_random()) if randf()<(.12 if call.id in gameplan_play_ids else .35) else 0
 			h2h_matches[i]["oppScore"] = int(h2h_matches[i]["oppScore"]) + opp_pts
 			h2h_matches[i]["drive"] = int(h2h_matches[i]["drive"]) + 2
 			if int(h2h_matches[i]["drive"]) > 6:
 				h2h_matches[i]["status"] = "completed"
 				var won := int(h2h_matches[i]["userScore"]) >= int(h2h_matches[i]["oppScore"])
 				var delta := int(h2h_matches[i]["fanStakes"]) if won else -int(h2h_matches[i]["fanStakes"] / 2)
+				var promoted := int(profile.fans)<10000000 and int(profile.fans)+delta>=10000000
 				profile["fans"] = maxi(0, int(profile["fans"]) + delta)
+				if promoted and not profile.get("hofReward",false):
+					profile.hofReward = true
+					collectibles_inv.col_h2h_master = int(collectibles_inv.get("col_h2h_master",0))+1
 				award_rewards(2500 if won else 500, 0, 120)
 			_inc_achievement("daily_drive", 1)
 			_inc_achievement("h2h_hof", 0, int(profile["fans"]))

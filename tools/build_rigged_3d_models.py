@@ -1,6 +1,6 @@
 """
 Generates high-detail rigged binary glTF 2.0 (.glb) 3D models for Godot 4:
-1. player_rigged.glb: Athletic 6-material contoured NFL player rig (11 bones, 16 football animations):
+1. player_rigged.glb: Athletic 6-material contoured NFL player rig (articulated hands, feet and shoulder girdle):
    - Surface 0: JerseyPrimary (V-taper chest, broad curved shoulder pads, collar cuff, jersey sleeves, team socks)
    - Surface 1: GearHelmetPants (Glossy sculpted helmet dome, waist/hip girdle, muscular padded thigh pants, cleats)
    - Surface 2: SkinTone (Athletic neck, lower face/jaw under helmet, bare biceps/forearms)
@@ -144,6 +144,35 @@ def build_rigged_player_glb():
             px, py, pz = world_pos[j["parent"]]
             world_pos[i] = (px + tx, py + ty, pz + tz)
 
+    # Preserve the original bind pose and indices so authored clips still apply.
+    def joint(name, parent, offset):
+        idx = len(joints)
+        joints.append(dict(name=name,parent=parent,t=offset,children=[]))
+        joints[parent]["children"].append(idx)
+        world_pos.append(tuple(a+b for a,b in zip(world_pos[parent],offset)))
+        return idx
+
+    def reparent(child, parent):
+        j = joints[child]
+        joints[j["parent"]]["children"].remove(child)
+        j["parent"] = parent
+        j["t"] = [a-b for a,b in zip(world_pos[child],world_pos[parent])]
+        joints[parent]["children"].append(child)
+
+    pelvis = joint("Pelvis",0,[0,0,0])
+    for part in (1,7,9):
+        reparent(part,pelvis)
+    chest = joint("Chest",1,[0,.19,0])
+    neck = joint("Neck",chest,[0,.17,0])
+    reparent(2,neck)
+    feet, hands = {}, {}
+    for side,letter,arm,leg in [(-1,"L",3,8),(1,"R",5,10)]:
+        clavicle = joint("Clavicle"+letter,chest,[side*.12,.07,0])
+        reparent(arm,clavicle)
+        hands[arm+1] = joint("Hand"+letter,arm+1,[0,-.21,0])
+        feet[leg] = joint("Foot"+letter,leg,[0,-.365,0])
+        joint("Toe"+letter,feet[leg],[0,-.07,-.12])
+
     def empty():
         return [], [], [], [], [], []
 
@@ -240,6 +269,12 @@ def build_rigged_player_glb():
             x = k*.02
             add_box(*bufs[3], x, hy+level, front+.044*(k/6)**2, .022,.011,.017,2)
     for side in (-1,1):
+        # Two branches from helmet fasteners to the chin cup.
+        for branch in [-1,1]:
+            for k in range(8):
+                t = k/7
+                add_box(*bufs[3],side*(.145-.076*t),hy+.10-.085*t,
+                        -.033-.107*t+branch*.041*(1-t),.016,.017,.024,2)
         add_box(*bufs[3],side*.068,hy+.057,-.184,.013,.085,.028,2)
         add_box(*bufs[3],side*.125,hy+.102,-.105,.014,.017,.14,2)
         add_box(*bufs[3],side*.125,hy+.062,-.148,.014,.088,.018,2)
@@ -256,17 +291,17 @@ def build_rigged_player_glb():
     for side, wrist, leg in [(-1,4,8), (1,6,10)]:
         x, y, _ = world_pos[wrist]
         add_tapered_limb(*bufs[3], x, y-.175, 0, .061, .061, .058, .058, .047, wrist)
-        add_uv_sphere(*bufs[3], x, y-.249, -.016, .052, .08, .058, wrist)
-        add_uv_sphere(*bufs[3], x-side*.042, y-.232, -.049, .026, .044, .023, wrist)
+        add_uv_sphere(*bufs[3], x, y-.249, -.016, .052, .08, .058, hands[wrist])
+        add_uv_sphere(*bufs[3], x-side*.042, y-.232, -.049, .026, .044, .023, hands[wrist])
         x, y, _ = world_pos[leg]
         add_uv_sphere(*bufs[0], x, y-.145, .019, .074, .131, .073, leg)
         add_tapered_limb(*bufs[3], x, y-.324, 0, .064, .064, .056, .056, .136, leg)
         add_tapered_limb(*bufs[3], x, y-.102, 0, .079, .079, .078, .078, .024, leg)
-        contour(5,leg,[(-.365,.063,.07,0),(-.402,.074,.095,-.023),
-            (-.428,.078,.149,-.061),(-.46,.076,.148,-.06)])
+        contour(5,feet[leg],[(0,.063,.07,0),(-.037,.074,.095,-.023),
+            (-.063,.078,.149,-.061),(-.095,.076,.148,-.06)])
         for k in range(3):
-            add_box(*bufs[3],x,y-.39-.009*k,-.086-.018*k,.074,.009,.011,leg)
-        add_uv_sphere(*bufs[3], x, y-.46, -.052, .076, .023, .143, leg)
+            add_box(*bufs[3],x,y-.39-.009*k,-.086-.018*k,.074,.009,.011,feet[leg])
+        add_uv_sphere(*bufs[3], x, y-.46, -.052, .076, .023, .143, feet[leg])
     add_uv_sphere(*bufs[5], 0, 1.558, -.012, .116, .036, .129, 1)
     add_box(*bufs[3], 0, 1.056, -.153, .076, .043, .01, 0)
 
@@ -441,6 +476,7 @@ def build_rigged_player_glb():
             "Run_Carrier": [.89,.925,.91,.96,.89,.925,.91,.96,.89],
             "QB_Dropback": [.92,.95,.92,.95,.92],
             "QB_Set": [.91,.922,.91],
+            "StiffArm": [.91,.83,.86,.91],
             "Truck": [.9,.78,.785,.86,.9],
             "Spin": [.9,.835,.82,.855,.9],
             "Salute": [.91,.94,.95,.94,.91],
@@ -559,7 +595,22 @@ def build_rigged_player_glb():
         if carrying:
             tracks[5] = [quat_from_euler_xyz(.31,0,.045)]*9
             tracks[6] = [quat_from_euler_xyz(1.93,.38,0)]*9
+        ankle = [-.28,.24,.38,.26,.08,-.16,-.08,-.23]
+        tracks[feet[8]] = stride(ankle)
+        tracks[feet[10]] = stride(ankle,4)
         add_anim("Run_Carrier" if carrying else "Run", [i*.071 for i in range(9)], tracks)
+        jog = dict(tracks)
+        for bone,angles,phase in [(7,thigh,0),(9,thigh,4),(8,knee,0),(10,knee,4),(feet[8],ankle,0),(feet[10],ankle,4)]:
+            jog[bone] = stride([a*.64 for a in angles],phase)
+        jog[3] = stride([a*.52 for a in swing])
+        if not carrying: jog[5] = stride([a*.52 for a in swing],4)
+        add_anim("Jog_Carrier" if carrying else "Jog",[i*.083 for i in range(9)],jog)
+    add_anim("StiffArm",[0,.12,.26,.46],{
+        1:bend(-13,-26,-24,-13),
+        3:[quat_from_euler_xyz(x,0,z) for x,z in [(.35,-.1),(1.17,-1.05),(1.29,-1.2),(.27,-.15)]],
+        4:bend(86,28,7,75),5:bend(18,24,27,18),6:bend(109,122,119,109),
+        7:bend(43,14,-15,43),8:bend(-49,-59,-35,-49),9:bend(-19,54,23,-19),10:bend(-33,-66,-59,-33)
+    })
     add_anim("Cut", [0.,.09,.22,.38], {
         1: [quat_from_euler_xyz(-.31,twist,lean) for twist,lean in [(0,0),(.32,.32),(-.19,-.22),(0,0)]],
         3: [quat_from_euler_xyz(.04,0,a) for a in [-.16,-1.22,-.74,-.18]],

@@ -8,7 +8,23 @@ var _selected_event_id: String = "ev_daily_warmup"
 var _match_popup: Control
 var _league_sub: String = "Hub"
 
+var _events := []
+var _second := -1
+
+func _process(_delta: float) -> void:
+	var now := int(Time.get_unix_time_from_system())
+	if now==_second or not is_visible_in_tree() or _events.is_empty(): return
+	_second = now
+	for row in _events:
+		var ev: Dictionary = row[0]
+		var interval := maxi(60,int(ev.expiresMinutes)*60)
+		var rem := interval-now%interval
+		row[1].text = "%s   /   %02d:%02d:%02d LEFT" % [ev.programName.to_upper(),int(rem/3600),int(rem/60)%60,rem%60]
+		row[2].disabled = GameStore.profile.level<ev.minLevel or GameStore.profile.stamina<ev.staminaCost
+
 func show_screen(route_name: String) -> void:
+	_events.clear()
+	_second = -1
 	for c in get_children():
 		c.queue_free()
 	match route_name:
@@ -29,7 +45,23 @@ func _build_live_events() -> void:
 	bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	bg.modulate = Color("#ab8480")
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(bg)
+	var map := Control.new()
+	map.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	map.clip_contents = true
+	add_child(map)
+	var layer := Control.new()
+	layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	map.add_child(layer)
+	layer.add_child(bg)
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	map.gui_input.connect(func(event):
+		if event is InputEventScreenDrag or (event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_LEFT):
+			layer.position = (layer.position+event.relative).clamp(map.size*(1.0-layer.scale.x),Vector2.ZERO)
+		elif event is InputEventMagnifyGesture:
+			_zoom_map(layer,event.factor,event.position)
+		elif event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
+			_zoom_map(layer,1.18 if event.button_index==MOUSE_BUTTON_WHEEL_UP else 1.0/1.18,event.position))
 
 	var visible_evs := GameStore.live_events.filter(func(e): return not e.get("isTutorial", false))
 
@@ -37,7 +69,7 @@ func _build_live_events() -> void:
 	var pin_layer := Control.new()
 	pin_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	pin_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(pin_layer)
+	layer.add_child(pin_layer)
 
 	for ev in visible_evs:
 		var done: bool = (ev["id"] in GameStore.completed_event_ids)
@@ -46,7 +78,11 @@ func _build_live_events() -> void:
 		btn.icon = ThemeFactory.get_tex("res://assets/teams/%s.png" % ev["cpuTeamAbbr"])
 		btn.expand_icon = true
 		btn.add_theme_constant_override("icon_max_width", 36)
-		btn.add_theme_stylebox_override("normal", ThemeFactory.make_flat(Color("#19171b"), ThemeFactory.C_MODE_EVENTS if ev["id"] == _selected_event_id else ThemeFactory.C_BORDER, 2, 1))
+		var accent := Color("#319be0")
+		if ev.programName=="Ultimate Freeze": accent = Color("#83edf7")
+		elif ev.programName=="Domination": accent = Color("#e43f37")
+		elif ev.programName!="Daily Warm-Up": accent = Color("#eeb23b")
+		btn.add_theme_stylebox_override("normal", ThemeFactory.make_flat(Color("#19171b"),accent,4 if ev.id==_selected_event_id else 2,2))
 		btn.custom_minimum_size = Vector2(176, 48)
 		btn.anchor_left = float(ev["mapX"]) / 100.0
 		btn.anchor_right = float(ev["mapX"]) / 100.0
@@ -57,17 +93,23 @@ func _build_live_events() -> void:
 		pin_layer.add_child(btn)
 
 	# Bottom Carousel Toggle + Horizontal Cards (Safe-Area inset for iPhone notches/home bar)
-	var safe := ThemeFactory.get_safe_margins(Vector2(1280, 720))
+	var safe := ThemeFactory.get_safe_margins(get_viewport_rect().size)
 	var v := VBoxContainer.new()
 	v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	v.offset_left = safe["left"] + 6; v.offset_right = -safe["right"] - 6; v.offset_top = 10; v.offset_bottom = -safe["bottom"] - 6
 	add_child(v)
 
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var top_r := HBoxContainer.new()
 	var pill := PanelContainer.new(); pill.add_theme_stylebox_override("panel", ThemeFactory.make_flat(Color(0.04, 0.05, 0.08, 0.85), ThemeFactory.C_MODE_EVENTS, 1, 2))
 	pill.add_child(ThemeFactory.make_label("%d ACTIVE LIVE EVENTS" % visible_evs.size(), 12, ThemeFactory.C_MODE_EVENTS))
 	top_r.add_child(pill)
 	var sp := Control.new(); sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL; top_r.add_child(sp)
+	for factor in [.8,1.25]:
+		var zoom := ThemeFactory.make_button("+" if factor>1 else "−","metallic",21)
+		zoom.custom_minimum_size = Vector2(46,44)
+		zoom.pressed.connect(func(): _zoom_map(layer,factor,map.size*.5))
+		top_r.add_child(zoom)
 	var tog := ThemeFactory.make_button("HIDE CARDS" if _show_events_carousel else "SHOW CARDS", "metallic", 12, ThemeFactory.C_MODE_EVENTS)
 	tog.pressed.connect(func(): _show_events_carousel = not _show_events_carousel; show_screen("LIVE EVENTS"))
 	top_r.add_child(tog)
@@ -112,7 +154,8 @@ func _build_live_events() -> void:
 			hr.add_child(crest)
 			var tv := VBoxContainer.new(); tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			tv.add_child(ThemeFactory.make_label(ev["title"].to_upper(), 21, Color.WHITE, true))
-			tv.add_child(ThemeFactory.make_label("%s · %dM LEFT" % [ev["programName"].to_upper(), int(ev["expiresMinutes"])], 10, ThemeFactory.C_MODE_EVENTS))
+			var timer := ThemeFactory.make_label(ev.programName.to_upper(),14,ThemeFactory.C_MODE_EVENTS)
+			tv.add_child(timer)
 			hr.add_child(tv)
 			if is_done: hr.add_child(ThemeFactory.make_label("✓", 16, ThemeFactory.C_SUCCESS_TEXT))
 			cv.add_child(hr)
@@ -122,7 +165,7 @@ func _build_live_events() -> void:
 			cv.add_child(dl)
 
 			var br := HBoxContainer.new()
-			br.add_child(ThemeFactory.make_label("LOCKED LV %d" % int(ev["minLevel"]) if is_locked else ("+%d COINS" % int(ev["firstWinCoins"])), 11, ThemeFactory.C_DANGER_TEXT if is_locked else ThemeFactory.C_SUCCESS_TEXT))
+			br.add_child(ThemeFactory.make_label("LOCKED LV %d" % int(ev["minLevel"]) if is_locked else ("%s  +%d C   +%d XP" % ["REPEAT" if is_done else "1ST WIN",ev.repeatCoins if is_done else ev.firstWinCoins,ev.xpReward]), 11, ThemeFactory.C_DANGER_TEXT if is_locked else ThemeFactory.C_SUCCESS_TEXT))
 			var bsp := Control.new(); bsp.size_flags_horizontal = Control.SIZE_EXPAND_FILL; br.add_child(bsp)
 			var cost := int(ev["staminaCost"])
 			var pb := ThemeFactory.make_button("PLAY · %d STAM" % cost, "metallic" if is_locked else "success", 12)
@@ -131,9 +174,16 @@ func _build_live_events() -> void:
 				if GameStore.spend_stamina(cost):
 					launch_gameplay.emit({"kind": "liveEvent", "event": ev})
 			)
-			pb.custom_minimum_size = Vector2(136, 42)
+			_events.append([ev,timer,pb])
+			pb.custom_minimum_size = Vector2(136, 46)
 			br.add_child(pb); cv.add_child(br); card.add_child(cv); row.add_child(card)
 			if is_sel: sc.call_deferred("ensure_control_visible", card)
+
+func _zoom_map(layer: Control,factor: float,center: Vector2) -> void:
+	var old := layer.scale.x
+	var zoom := clampf(old*factor,1,2.1)
+	layer.scale = Vector2.ONE*zoom
+	layer.position = (center+(layer.position-center)*zoom/old).clamp(layer.size*(1.0-zoom),Vector2.ZERO)
 
 # --- S16 / S16b HEAD TO HEAD MAP + MATCHUP POPUP ---
 func _build_h2h() -> void:
@@ -175,7 +225,7 @@ func _build_h2h() -> void:
 	var sc := ScrollContainer.new(); sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var mv := VBoxContainer.new(); mv.size_flags_horizontal = Control.SIZE_EXPAND_FILL; mv.add_theme_constant_override("separation", 6)
 	for m in GameStore.h2h_matches:
-		var mb := ThemeFactory.make_button("%s (%d-%d) D%d/6" % [m["opponentName"], int(m["userScore"]), int(m["oppScore"]), mini(6, int(m["drive"]))], "metallic", 12)
+		var mb := ThemeFactory.make_button("%s (%d-%d) D%d/3" % [m["opponentName"], int(m["userScore"]), int(m["oppScore"]), mini(3,ceili(float(m.drive)/2))], "metallic", 12)
 		mb.pressed.connect(func(): _show_h2h_popup(_match_popup, m))
 		mv.add_child(mb)
 	sc.add_child(mv); lv.add_child(sc); hbox.add_child(lv)
@@ -266,7 +316,7 @@ func _show_h2h_popup(holder: Control, m: Dictionary) -> void:
 	mid.add_child(rewards)
 	v.add_child(mid)
 	var bot := HBoxContainer.new()
-	bot.add_child(ThemeFactory.make_label("DRIVE %d / 6" % mini(6,int(m["drive"])),24,Color.WHITE,true))
+	bot.add_child(ThemeFactory.make_label("DRIVE %d / 3" % mini(3,ceili(float(m.drive)/2)),24,Color.WHITE,true))
 	var sp2 := Control.new(); sp2.size_flags_horizontal = Control.SIZE_EXPAND_FILL; bot.add_child(sp2)
 	if m["status"] == "active":
 		var pb := ThemeFactory.make_button("PLAY      ·      1 STAM", "metallic", 20, ThemeFactory.C_ACCENT_TEXT)
@@ -280,19 +330,39 @@ func _show_h2h_popup(holder: Control, m: Dictionary) -> void:
 
 # --- S17 DEFENSIVE GAMEPLAN ---
 func _build_gameplan() -> void:
-	var safe := ThemeFactory.get_safe_margins(Vector2(1280, 720))
+	var safe := ThemeFactory.get_safe_margins(get_viewport_rect().size)
 	var v := VBoxContainer.new(); v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); v.offset_left = safe["left"] + 8; v.offset_right = -safe["right"] - 8; v.offset_top = 12; v.offset_bottom = -safe["bottom"] - 8
 	v.add_theme_constant_override("separation", 10); add_child(v)
 	v.add_child(ThemeFactory.make_label("DEFENSIVE GAMEPLAN (%d/5 ARMED)" % GameStore.gameplan_play_ids.size(), 22, Color.WHITE, true))
-	var g := GridContainer.new(); g.columns = 4; g.add_theme_constant_override("h_separation", 10); g.add_theme_constant_override("v_separation", 10)
-	v.add_child(g)
-	for p in GameStore.plays:
-		if p["category"] == "Special Teams": continue
-		var armed: bool = (p["id"] in GameStore.gameplan_play_ids)
-		var b := ThemeFactory.make_button(("🛡 " if armed else "") + p["name"], "danger" if armed else "metallic", 13)
-		b.custom_minimum_size = Vector2(220, 48)
-		b.pressed.connect(func(): GameStore.toggle_gameplan(p["id"]); show_screen("GAMEPLAN"))
-		g.add_child(b)
+	var recent := HBoxContainer.new()
+	var recent_scroll := ScrollContainer.new()
+	recent_scroll.custom_minimum_size.y = 70
+	recent_scroll.add_child(recent)
+	v.add_child(ThemeFactory.make_label("LAST 10 OPPONENT CALLS   /   TAP TO TOGGLE A COUNTER",16,ThemeFactory.C_MUTED,true))
+	v.add_child(recent_scroll)
+	var history: Array = GameStore.profile.get("history",[])
+	if history.is_empty(): recent.add_child(ThemeFactory.make_label("Play defense or complete a head-to-head drive to see recent calls.",18,Color.WHITE))
+	for id in history:
+		for play in GameStore.plays:
+			if play.id==id: recent.add_child(_counter(play))
+	var sc := ScrollContainer.new()
+	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(sc)
+	var grid := GridContainer.new()
+	grid.columns = 4
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sc.add_child(grid)
+	for play in GameStore.plays:
+		if play.category in ["Run","Short Pass","Long Pass","Play Action"]: grid.add_child(_counter(play))
+
+func _counter(play: Dictionary) -> Button:
+	var armed := GameStore.gameplan_play_ids.has(play.id)
+	var btn := ThemeFactory.make_button(("ARMED   " if armed else "")+play.name,"success" if armed else "metallic",16)
+	btn.custom_minimum_size = Vector2(200,48)
+	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn.disabled = not armed and GameStore.gameplan_play_ids.size()>=5
+	btn.pressed.connect(func(): GameStore.toggle_gameplan(play.id); show_screen("GAMEPLAN"))
+	return btn
 
 # --- S18 SEASONS HUB ---
 func _build_seasons() -> void:
@@ -300,7 +370,7 @@ func _build_seasons() -> void:
 	bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); add_child(bg)
 
-	var safe_s := ThemeFactory.get_safe_margins(Vector2(1280, 720))
+	var safe_s := ThemeFactory.get_safe_margins(get_viewport_rect().size)
 	var v := VBoxContainer.new(); v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); v.offset_left = safe_s["left"] + 10; v.offset_right = -safe_s["right"] - 10; v.offset_top = 14; v.offset_bottom = -safe_s["bottom"] - 8
 	v.add_theme_constant_override("separation", 14); add_child(v)
 
@@ -377,7 +447,7 @@ func _build_seasons() -> void:
 # --- S19 / S20 LEAGUES ---
 func _build_leagues() -> void:
 	ThemeFactory.add_stadium(self)
-	var safe_l := ThemeFactory.get_safe_margins(Vector2(1280, 720))
+	var safe_l := ThemeFactory.get_safe_margins(get_viewport_rect().size)
 	var v := VBoxContainer.new(); v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); v.offset_left = safe_l["left"] + 8; v.offset_right = -safe_l["right"] - 8; v.offset_top = 12; v.offset_bottom = -safe_l["bottom"] - 8
 	v.add_theme_constant_override("separation", 10); add_child(v)
 

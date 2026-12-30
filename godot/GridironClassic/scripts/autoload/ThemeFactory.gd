@@ -87,12 +87,12 @@ func make_9patch(tex_path: String, margin: int = 8) -> StyleBoxTexture:
 
 func get_safe_margins(viewport_size: Vector2) -> Dictionary:
 	var safe := DisplayServer.get_display_safe_area()
-	var scr := Vector2(DisplayServer.screen_get_size())
+	var scr := Vector2(DisplayServer.window_get_size())
 	var left := 0.0
 	var right := 0.0
 	var top := 0.0
 	var bottom := 0.0
-	if scr.x > 0.0 and scr.y > 0.0 and safe.size.x > 0:
+	if (OS.has_feature("ios") or OS.has_feature("android")) and scr.x > 0.0 and scr.y > 0.0 and safe.size.x > 0:
 		var sx := viewport_size.x / scr.x
 		var sy := viewport_size.y / scr.y
 		left = float(safe.position.x) * sx
@@ -187,6 +187,8 @@ func make_label(text_str: String, size: int = 14, col: Color = C_TEXT, use_displ
 func make_player_card(tpl: Dictionary, override_ovr: int = -1, show_high: bool = false, card_size: Vector2 = Vector2(106, 148), top_tag: String = "") -> Control:
 	var tier: String = tpl.get("tier", "bronze")
 	var t_col: Color = TIER_COLORS.get(tier, C_MUTED)
+	var programs := {"Ultimate Freeze":"#59dafa","Ultimate Legend":"#d7af60","TOTW":"#419afc","Flashback":"#c08b51","Mobile Master":"#e7b544","Game Changers":"#92ed37","Golden Ticket":"#ffdb53","Domination":"#c82d29"}
+	if programs.has(tpl.get("programName","")): t_col = Color(programs[tpl.programName])
 
 	var root := Control.new()
 	root.custom_minimum_size = card_size
@@ -244,7 +246,7 @@ func make_player_card(tpl: Dictionary, override_ovr: int = -1, show_high: bool =
 	card_border.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var bg_sb := StyleBoxFlat.new()
 	bg_sb.draw_center = false
-	bg_sb.border_color = Color("#252429")
+	bg_sb.border_color = t_col.darkened(.28)
 	bg_sb.set_border_width_all(2)
 	bg_sb.set_corner_radius_all(2)
 	card_border.add_theme_stylebox_override("panel", bg_sb)
@@ -259,20 +261,38 @@ func make_player_card(tpl: Dictionary, override_ovr: int = -1, show_high: bool =
 	var ovr_val: int = override_ovr if override_ovr > 0 else int(tpl.get("baseOvr", 60))
 	var top_right := VBoxContainer.new()
 	top_right.add_theme_constant_override("separation", -6)
-	top_right.position = Vector2(card_size.x * 0.54, 1)
+	top_right.position = Vector2(6, 1 if top_tag=="" else 16)
 	top_right.size = Vector2(card_size.x * 0.42, 48)
 	top_right.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var ovr_lbl := make_label(str(ovr_val), maxi(20, int(card_size.x * 0.19)), Color.WHITE, true, true)
 	ovr_lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.92))
 	ovr_lbl.add_theme_constant_override("outline_size", 3)
-	ovr_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	ovr_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	if ovr_val > int(tpl.baseOvr):
+		ovr_lbl.text += "↑"
+		ovr_lbl.add_theme_color_override("font_color",Color("#4ade80"))
 	var pos_lbl := make_label(str(tpl.get("position", "QB")).to_upper(), maxi(10, int(card_size.x * 0.134)), Color.WHITE, true, true)
 	pos_lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.92))
 	pos_lbl.add_theme_constant_override("outline_size", 3)
-	pos_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	pos_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	top_right.add_child(ovr_lbl)
 	top_right.add_child(pos_lbl)
 	root.add_child(top_right)
+	if not club.is_empty():
+		var crest := TextureRect.new()
+		crest.texture = get_tex("res://assets/teams/%s.png" % club.abbr)
+		crest.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		crest.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		crest.size = Vector2.ONE*card_size.x*.24
+		crest.position = Vector2(card_size.x*.76-4,4)
+		crest.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		root.add_child(crest)
+	if not tpl.get("isAuctionable",true):
+		var lock := make_label("NAT",maxi(10,int(card_size.x*.09)),Color.WHITE,true,true)
+		lock.add_theme_constant_override("outline_size",3)
+		lock.position = Vector2(card_size.x*.74,card_size.y*.64)
+		lock.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		root.add_child(lock)
 
 	var np_h := card_size.y * 0.24
 	var np_row := HBoxContainer.new()

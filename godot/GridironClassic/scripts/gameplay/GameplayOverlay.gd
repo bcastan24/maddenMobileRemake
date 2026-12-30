@@ -112,7 +112,7 @@ func _process(_delta: float) -> void:
 	_qtr_lbl.text = _ord(sim.quarter) + (" · DEF" if sim.is_defense_turn else "")
 	_clock_lbl.text = "%02d:%02d" % [int(sim.clock_sec / 60), sim.clock_sec % 60]
 	_dn_lbl.text = "%s & %d · %d YD" % [_ord(sim.down), sim.ytg, sim.ball_yardline]
-	_playclock_lbl.text = ":%02d" % ceili(sim.play_clock) if sim.phase == "preSnap" else "--"
+	_playclock_lbl.text = ":%02d" % ceili(sim._call_time if sim.phase=="playbook" else sim.play_clock) if sim.phase in ["playbook","preSnap"] else "--"
 	if _down_marker.visible: _down_marker.queue_redraw()
 	if sim.mode_kind == "liveEvent":
 		_drill_lbl.visible = true
@@ -172,11 +172,13 @@ func _build_hud() -> void:
 		var drag_start := {"pos": Vector2.ZERO}
 		btn.gui_input.connect(func(ev: InputEvent):
 			if ev is InputEventMouseButton or ev is InputEventScreenTouch:
-				if ev.pressed: drag_start["pos"] = ev.global_position if ev is InputEventMouseButton else btn.get_global_transform_with_canvas() * ev.position
+				if ev.pressed:
+					drag_start.time = Time.get_ticks_msec()
+					drag_start["pos"] = ev.global_position if ev is InputEventMouseButton else btn.get_global_transform_with_canvas() * ev.position
 				elif sim.phase == "liveQB":
 					var end: Vector2 = ev.global_position if ev is InputEventMouseButton else btn.get_global_transform_with_canvas() * ev.position
 					var d: Vector2 = end - drag_start["pos"]
-					sim.throw_pass(role, d.length() < 18.0, d)
+					sim.throw_pass(role,Time.get_ticks_msec()-int(drag_start.get("time",0))<180,d)
 		)
 		_rec_layer.add_child(btn)
 		_rec_buttons[role] = {"btn": btn, "sb_closed": sb_closed, "sb_open": sb_open}
@@ -351,7 +353,7 @@ func _build_hud() -> void:
 	_runner_bar.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(_runner_bar)
 	var skill := _round_action(_runner_bar,"SKILL MOVE",sr+150,sb,138)
-	skill.tooltip_text = "Tap to juke. Swipe up to truck, sideways to spin."
+	skill.tooltip_text = "Tap to juke. Swipe up to truck, sideways to spin, down to stiff arm."
 	var start := {"point":Vector2.ZERO}
 	skill.gui_input.connect(func(event):
 		if event is InputEventMouseButton or event is InputEventScreenTouch:
@@ -359,7 +361,7 @@ func _build_hud() -> void:
 				start.point = event.position
 			elif sim.phase == "liveRunner":
 				var swipe: Vector2 = event.position-start.point
-				sim.trigger_skill_move("TRUCK" if swipe.y < -28 else ("SPIN" if absf(swipe.x)>28 else "JUKE")))
+				sim.trigger_skill_move("TRUCK" if swipe.y < -28 else ("STIFF ARM" if swipe.y>28 else ("SPIN" if absf(swipe.x)>28 else "JUKE"))))
 	_def_bar = Control.new()
 	_def_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_def_bar.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -412,6 +414,9 @@ func _make_timeout_pips() -> HBoxContainer:
 		hb.add_child(p)
 	return hb
 
+func _stick_curve(offset: Vector2) -> Vector2:
+	return offset.normalized()*clampf((offset.length()/56.0-.10)/.65,0,1)
+
 func _on_stick_input(ev: InputEvent) -> void:
 	var center := Vector2(86, 86)
 	if ev is InputEventMouseButton or ev is InputEventScreenTouch:
@@ -419,7 +424,7 @@ func _on_stick_input(ev: InputEvent) -> void:
 		if _stick_dragging:
 			var initial: Vector2 = (ev.position - center).limit_length(56.0)
 			_stick_knob.position = center + initial - Vector2(50, 50)
-			sim.stick_vec = initial / 56.0
+			sim.stick_vec = _stick_curve(initial)
 		else:
 			_stick_knob.position = center - Vector2(50, 50)
 			sim.stick_vec = Vector2.ZERO
@@ -427,7 +432,7 @@ func _on_stick_input(ev: InputEvent) -> void:
 		var delta: Vector2 = ev.position - center
 		if delta.length() > 56.0: delta = delta.normalized() * 56.0
 		_stick_knob.position = center + delta - Vector2(50, 50)
-		sim.stick_vec = delta / 56.0
+		sim.stick_vec = _stick_curve(delta)
 
 # --- S21 / S21b AUTHENTIC PLAYCALL MODAL ---
 func _build_playcall_modal() -> void:
@@ -812,10 +817,12 @@ func _on_player_names_projected(entries: Array) -> void:
 
 func _on_banner(txt: String, is_danger: bool) -> void:
 	if sim.phase == "touchdown": return
-	if txt in ["JUKE","SPIN","TRUCK"]:
+	if txt in ["JUKE","SPIN","TRUCK","STIFF ARM"]:
 		var carrier: Dictionary = sim._find_ball_carrier()
-		_rating_meter.value = carrier.get("agility",70)
-		_skill_stat.text = "%s     ·     %s\n%d  AGILITY       %d  SPEED" % [txt,carrier.get("displayName",""),carrier.get("agility",70),carrier.get("spd",70)]
+		var key: String = {"TRUCK":"TRK","JUKE":"JKM","SPIN":"SPM","STIFF ARM":"SFA"}[txt]
+		var rating := int(carrier.ratings[key])
+		_rating_meter.value = rating
+		_skill_stat.text = "%s   /   %s\n%s   ·   %d %s" % [txt,sim._move_result,carrier.displayName,rating,key]
 		_skill_report.show()
 		_banner_timer.start(.9)
 		return
