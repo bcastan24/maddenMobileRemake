@@ -20,6 +20,7 @@ func _ready() -> void:
 	await _goal_line()
 	await _throw_away()
 	await _switching()
+	await _solid_line()
 	print("PLAYTEST %s" % ("OK" if failures == 0 else "FAILED: %d" % failures))
 	get_tree().quit(0 if failures == 0 else 1)
 
@@ -217,6 +218,70 @@ func _switching() -> void:
 	game.queue_free()
 	game = null
 	await get_tree().process_frame
+
+# A user linebacker may only get past the line through a gap that fits him.
+func _solid_line() -> void:
+	var closest := INF
+	var worst := ""
+	var stopped := 0
+	for spot in [-3.0,-1.5,0.0,1.5,3.0]:
+		for dive in [false,true]:
+			await _rush(spot)
+			var lb: Dictionary = game._find_player("LB2")
+			var man: Dictionary = game._find_player("OL3")
+			lb.x = man.x+spot*.05
+			for i in 75:
+				var aim := Vector2(man.x-lb.x,man.y-lb.y).normalized()
+				game.stick_vec = Vector2(aim.x,-aim.y)
+				if dive and i==8: game.defense_action("DIVE")
+				steps(1)
+				if game.phase=="tackling": break
+				for p in game.players_state:
+					if not p.isOffense or p.hasBall: continue
+					var slack: float = Vector2(p.x-lb.x,p.y-lb.y).length()-game._body_radius(p)-game._body_radius(lb)
+					if slack<closest:
+						closest = slack
+						worst = p.role
+			if lb.y>man.y-.2: stopped += 1
+	check(closest>-.12,"linebacker never overlaps a blocker (%.2f yd at %s)" % [closest,worst])
+	check(stopped==10,"center stops a linebacker running or diving at him (%d of 10)" % stopped)
+	for entry in [[1.25,false],[2.1,true]]:
+		await _rush(0.0)
+		var lb: Dictionary = game._find_player("LB2")
+		var line := float(game.ball_yardline)
+		var wall: Array = []
+		for p in game.players_state:
+			if p.id==lb.id or p.hasBall: continue
+			p.x = 24.0
+			p.y = line+30.0
+		for side in [-1,1]:
+			var ol: Dictionary = game._find_player("OL1" if side<0 else "OL2")
+			ol.x = entry[0]*.5*side
+			ol.y = line-.5
+			wall.append(ol)
+		lb.x = 0.0
+		lb.y = line+2.0
+		lb.vx = 0.0
+		lb.vy = 0.0
+		var through := false
+		for i in 50:
+			game.stick_vec = Vector2(0,1)
+			for p in game.players_state:
+				if not p.isOffense and p.id!=lb.id: p.stunned = 1.0
+			lb.stunned = 0.0
+			steps(1)
+			if absf(lb.x)<entry[0]*.5 and lb.y<line-1.2: through = true
+		check(through==entry[1],"%.2f yd gap %s a linebacker through" % [entry[0],"lets" if entry[1] else "does not let"])
+
+func _rush(_spot: float) -> void:
+	var play: String = GameStore.plays.filter(func(p): return p.category=="Defense")[0].id
+	await start(play,35,true)
+	var tries := 0
+	while game._cpu_is_run and tries<20:
+		await start(play,35,true)
+		tries += 1
+	game._controlled_def_id = game._find_player("LB2").id
+	game.snap_ball()
 
 func _scrolling() -> void:
 	GameStore.profile.level = 50

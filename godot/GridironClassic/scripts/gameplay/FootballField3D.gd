@@ -73,6 +73,11 @@ const TOUCHDOWN_TIME := 2.85
 const HANDOFF_TIME := .42 # The ball settles in the runner's hands here.
 const DEEPEST_ALIGN := 106.0 # The end line is at 110.
 const DEEPEST_DROP := 107.0
+const GRIP := Vector3(-.075,-.075,-.01) # Ball center from the right wrist.
+const TACKLE_TIME := 1.15 # Long enough for both men to hit the turf and settle.
+const DIVE_TIME := .28
+const GAITS := ["Jog","Run","Jog_Carrier","Run_Carrier"]
+const ACTIONS := ["QB_Throw","Catch","Swat","Tackle","Tackle_Fall","Fall_Forward","Fall_Left","Fall_Right","Knockdown","Stumble","Dive","Kick","Cut","Truck","Spin","Salute","StiffArm"]
 const SWITCH_ORDER := ["LB1","LB2","LB3","S1","S2","CB1","CB2","DL1","DL2","DL3","DL4"]
 var _steered := false # Has the user taken over the current runner yet?
 var _move_dir := Vector2.ZERO
@@ -460,12 +465,12 @@ func defense_action(kind: String) -> void:
 				var bc := _find_ball_carrier()
 				var tgt := Vector2(float(bc.get("x", ball_state["x"])) - players_state[i]["x"], float(bc.get("y", ball_state["y"])) - players_state[i]["y"])
 				var d := tgt.normalized() if tgt.length() > 0.1 else Vector2(0, -1)
-				players_state[i]["x"] += d.x * 2.8
-				players_state[i]["y"] += d.y * 2.8
-				_play_anim(_controlled_def_id, "Tackle")
+				players_state[i].dive = DIVE_TIME
+				players_state[i].dive_dir = d
+				_play_anim(_controlled_def_id, "Dive")
 				banner_triggered.emit("HIT STICK!", false)
 			elif kind == "SWAT" and phase == "ballInAir":
-				_play_anim(_controlled_def_id, "Catch")
+				_play_anim(_controlled_def_id, "Swat")
 				banner_triggered.emit("SWAT!", false)
 			return
 
@@ -571,8 +576,10 @@ func _resolve_move(runner: Dictionary, defender: Dictionary) -> void:
 		_move_result = "SUCCESS"
 		defender.stunned = rule[6]
 		if _move_kind in ["TRUCK","STIFF ARM"]:
-			_play_anim(defender.id,"Tackle_Fall")
+			_play_anim(defender.id,"Knockdown" if _move_kind=="TRUCK" else "Stumble")
 			AudioFX.play_sfx("hit")
+		else:
+			_play_anim(defender.id,"Stumble")
 		if _move_kind=="SPIN":
 			runner.vx *= .8
 			runner.vy *= .8
@@ -696,9 +703,17 @@ func _physics_process(delta: float) -> void:
 			for participant in [_tackle_result["runner"],_tackle_result["defender"]]:
 				participant["x"] = clampf(participant["x"]+shift.x,-26.5,26.5)
 				participant["y"] += shift.y
+			# The tackler closes the last stride and stays wrapped to the man he hit.
+			var ridden: Dictionary = _tackle_result["runner"]
+			var hitter: Dictionary = _tackle_result["defender"]
+			var hold: Vector2 = Vector2(ridden.x,ridden.y)+_tackle_result["side"]*lerpf(.62,.5,minf(1,_tackle_t/.4))
+			var close := Vector2(hitter.x,hitter.y).lerp(hold,1.0-exp(-16.0*delta))
+			hitter.x = close.x
+			hitter.y = close.y
 			ball_state["x"] = _tackle_result["runner"]["x"]
 			ball_state["y"] = _tackle_result["runner"]["y"]
-		if _tackle_t >= .82:
+		_coast(delta)
+		if _tackle_t >= (TACKLE_TIME if _tackle_result.has("momentum") else .82):
 			_end_play(_tackle_result["yards"], _tackle_result["td"], _tackle_result["turnover"], _tackle_result["reason"])
 		return
 
@@ -739,6 +754,7 @@ func _physics_process(delta: float) -> void:
 		ball_state["x"] = lerpf(float(qb_p.get("x", 0.0)), float(hb_p.get("x", 0.0)), t_blend)
 		ball_state["y"] = lerpf(float(qb_p.get("y", float(ball_yardline) - 3.5)), float(hb_p.get("y", float(ball_yardline) - 3.5)), t_blend)
 		ball_state["z"] = 1.15
+		_separate_bodies(delta)
 		if _handoff_t >= HANDOFF_TIME:
 			# Leave the mesh at the speed he arrived with instead of from a standstill.
 			var burst := Vector2(stick_vec.x,-stick_vec.y) if stick_vec.length()>.15 else Vector2(0,1)
@@ -761,6 +777,11 @@ func _physics_process(delta: float) -> void:
 			# User directly steers active Defender!
 			var input := Vector2(stick_vec.x,-stick_vec.y)*Ratings.speed(p)
 			var v := Ratings.steer(p,input,delta)
+			if p.get("dive",0)>0:
+				# A committed lunge: fast and straight, then a moment to get back up.
+				v = p.dive_dir*10.0
+				p.dive -= delta
+				if p.dive<=0: p.stunned = .4
 			p.vx = v.x
 			p.vy = v.y
 			p["x"] = clampf(p["x"] + p["vx"] * delta, -26.5, 26.5)
@@ -822,6 +843,12 @@ func _physics_process(delta: float) -> void:
 			p["vy"] = (tgt_y - p["y"]) * 2.5
 			p["vx"] = 0.0
 			p["y"] += p["vy"] * delta
+		elif phase == "ballInAir" and p["role"] == "QB":
+			var settle := Vector2(p.vx,p.vy).move_toward(Vector2.ZERO,delta*14.0)
+			p.vx = settle.x
+			p.vy = settle.y
+			p.x += settle.x*delta
+			p.y += settle.y*delta
 		elif phase == "ballInAir" and p["id"] == ball_state["target"]:
 			# Break off the route to meet the lead pass, within running speed.
 			var gap := Vector2(ball_state["tx"] - p["x"], ball_state["ty"] - p["y"])
@@ -864,6 +891,7 @@ func _physics_process(delta: float) -> void:
 				ty = passer.y+1.2
 			_step_defender(i,delta,Vector2(tx,ty))
 		players_state[i] = p
+	_separate_bodies(delta)
 
 	if is_defense_turn and phase == "liveQB" and _elapsed_play >= _read_at:
 		_cpu_read()
@@ -912,11 +940,12 @@ func _physics_process(delta: float) -> void:
 			if not d["isOffense"] and d.get("stunned",0) <= 0:
 				var dist := Vector2(d["x"] - bc["x"], d["y"] - bc["y"]).length()
 				# A blocked defender can only reach a runner who brushes past him.
-				if dist < (.6 if d.get("blocking",false) else 1.05):
+				if dist < (.8 if d.get("blocking",false) else 1.05):
 					var incoming := Vector2(d.x-bc.x,d.y-bc.y).normalized()
 					var glance := incoming.dot(Vector2(bc.vx,bc.vy).normalized())<.57
 					if glance and Ratings.skill(bc,"ELU")>Ratings.skill(d,"TAK") and randf()<(Ratings.skill(bc,"ELU")-Ratings.skill(d,"TAK"))*.4:
 						d.stunned = .6
+						_play_anim(d["id"],"Stumble")
 						continue
 					var big_hit: bool = d.ratings.POW>=80 or (_move_time>0 and _move_kind=="TRUCK" and _move_result=="FAILED")
 					var fumble := big_hit and randf()<clampf(.02+.14*(Ratings.skill(d,"POW")-Ratings.skill(bc,"CAR")),.005,.18)
@@ -924,7 +953,9 @@ func _physics_process(delta: float) -> void:
 					AudioFX.play_sfx("hit")
 					AudioFX.play_sfx("whistle")
 					_play_anim(d["id"], "Tackle")
-					_play_anim(bc["id"], "Tackle_Fall")
+					_play_anim(bc["id"], _fall_for(bc,d,incoming))
+					bc.down = true
+					d.down = true
 					var gained := int(round(bc["y"])) - ball_yardline
 					var is_sack := (phase == "liveQB" and gained < 0)
 					var lbl := "SACKED!" if is_sack else ("GOOD STOP!" if is_defense_turn and gained < 4 else "TACKLED!")
@@ -938,6 +969,7 @@ func _physics_process(delta: float) -> void:
 						ball_state.z = .15
 					_tackle_result["runner"] = bc
 					_tackle_result["defender"] = d
+					_tackle_result["side"] = incoming
 					_tackle_result["momentum"] = (Vector2(bc["vx"],bc["vy"])*.58 + Vector2(d["vx"],d["vy"])*.42).limit_length(4.1)
 					var facing := Vector2(bc["x"]-d["x"],bc["y"]-d["y"])
 					if facing.length_squared() > .001:
@@ -945,6 +977,103 @@ func _physics_process(delta: float) -> void:
 					phase = "tackling"
 					phase_changed.emit(phase)
 					return
+
+# Which way a runner goes down depends on where he was hit and who was moving faster.
+func _fall_for(runner: Dictionary, hitter: Dictionary, incoming: Vector2) -> String:
+	var turn: float = _player_nodes[runner.id].rotation.y
+	var ahead := incoming.dot(Vector2(-sin(turn),cos(turn)))
+	var right := incoming.dot(Vector2(cos(turn),sin(turn)))
+	if ahead<-.4: return "Fall_Forward"
+	if ahead>.6:
+		var drive := Vector2(runner.vx,runner.vy).length()-Vector2(hitter.vx,hitter.vy).length()
+		return "Fall_Forward" if drive>2.5 else "Tackle_Fall"
+	return "Fall_Left" if right>0 else "Fall_Right"
+
+# Everyone not in the tackle pulls up instead of freezing in mid-stride.
+func _coast(delta: float) -> void:
+	for p in players_state:
+		if p.get("down",false): continue
+		var v := Vector2(p.vx,p.vy).move_toward(Vector2.ZERO,delta*9.0)
+		p.vx = v.x
+		p.vy = v.y
+		p.x = clampf(p.x+v.x*delta,-26.5,26.5)
+		p.y = clampf(p.y+v.y*delta,-8.0,109.0)
+	_separate_bodies(delta)
+
+func _body_radius(p: Dictionary) -> float:
+	var role: String = p.role
+	if role.begins_with("OL") or role.begins_with("DL"): return .42
+	return .35 if role.begins_with("LB") or role in ["TE","FB"] else .31
+
+# Players are solid. Anyone running into a body is stopped and slides around it, so the only
+# way through the line is a gap wider than his shoulders.
+func _separate_bodies(delta: float) -> void:
+	var meshing := phase=="liveHandoff" or (_run_play() and _elapsed_play<1.4)
+	# Most pairs are nowhere near each other; only revisit the ones that could touch.
+	var spots := PackedVector2Array()
+	for p in players_state: spots.append(Vector2(p.x,p.y))
+	var close: Array[Vector2i] = []
+	for i in spots.size():
+		var from := spots[i]
+		for j in range(i+1,spots.size()):
+			if from.distance_squared_to(spots[j])<2.6: close.append(Vector2i(i,j))
+	for step in 3:
+		for pair in close:
+			var a: Dictionary = players_state[pair.x]
+			var b: Dictionary = players_state[pair.y]
+			var apart := Vector2(b.x-a.x,b.y-a.y)
+			var a_down: bool = a.get("down",false)
+			var b_down: bool = b.get("down",false)
+			# A man on the ground takes up a lot more room.
+			var reach := 1.15 if a_down!=b_down else _body_radius(a)+_body_radius(b)
+			if absf(apart.x)>=reach or absf(apart.y)>=reach or apart.length()>=reach: continue
+			# Tackles decide what happens between the ball carrier and a defender.
+			if a_down and b_down: continue
+			if a.isOffense!=b.isOffense and (a.hasBall or b.hasBall) and not (a_down or b_down): continue
+			# The runner brushes past his quarterback coming out of the mesh.
+			if meshing and a.role in ["QB","HB"] and b.role in ["QB","HB"]: continue
+			# Linemen step aside for a lead blocker coming through, as they would by design.
+			if a.isOffense and b.isOffense and (_lead_blocker(a.role) or _lead_blocker(b.role)): continue
+			var n := apart.normalized() if apart.length()>.01 else Vector2(1,0)
+			var push := reach-apart.length()
+			if a_down or b_down:
+				# Step around the pile rather than through it.
+				_shove(b if a_down else a,n if a_down else -n,minf(push,delta*3.0) if step==0 else 0.0,true,0.0)
+				continue
+			var mass_a := _body_mass(a)
+			var mass_b := _body_mass(b)
+			_shove(a,-n,push*mass_b/(mass_a+mass_b),mass_a<=mass_b,delta if step==0 else 0.0)
+			_shove(b,n,push*mass_a/(mass_a+mass_b),mass_b<=mass_a,delta if step==0 else 0.0)
+	var carrier := _find_ball_carrier()
+	if not carrier.is_empty() and phase in ["liveQB","liveRunner"]:
+		ball_state["x"] = carrier.x+.25
+		ball_state["y"] = carrier.y
+
+func _body_mass(p: Dictionary) -> float:
+	# Linemen are far too heavy for anyone else to pry apart.
+	var role: String = p.role
+	if role.begins_with("OL") or role.begins_with("DL"): return 60.0
+	return 12.0 if p.get("blocking",false) else 1.0
+
+func _shove(p: Dictionary, away: Vector2, amount: float, yields: bool, delta: float) -> void:
+	p.x = clampf(p.x+away.x*amount,-26.5,26.5)
+	p.y += away.y*amount
+	if not yields: return
+	var v := Vector2(p.vx,p.vy)
+	var into := -v.dot(away)
+	if into<=0: return
+	v += away*into
+	var along := away.orthogonal()
+	var way := signf(v.dot(along)) if absf(v.dot(along))>.2 else (1.0 if int(p.num)%2==0 else -1.0)
+	p.vx = v.x
+	p.vy = v.y
+	p.x += along.x*way*into*.3*delta
+	p.y += along.y*way*into*.3*delta
+
+# Read from the pose itself: an attachment node trails the hand by a frame.
+func _grip(model: Node3D) -> Transform3D:
+	var skel: Skeleton3D = model.get_meta("skeleton")
+	return skel.global_transform*skel.get_bone_global_pose(model.get_meta("hand"))*Transform3D(Basis.IDENTITY,GRIP)
 
 func _nearest(point: Vector2) -> Dictionary:
 	var best := {}
@@ -1174,7 +1303,7 @@ func _resolve_pass_arrival() -> void:
 		else:
 			var intercepted := outcome=="pick"
 			var reason: String = {"out":"Pass out of reach","pick":"Intercepted!","swat":"Pass broken up","drop":"Incomplete pass"}[outcome]
-			if outcome in ["swat","pick"]: _play_anim(defender.id,"Catch")
+			if outcome in ["swat","pick"]: _play_anim(defender.id,"Swat" if outcome=="swat" else "Catch")
 			AudioFX.play_sfx("whistle")
 			banner_triggered.emit(reason.to_upper(),not is_defense_turn)
 			_tackle_t = 0
@@ -1295,13 +1424,21 @@ func _play_anim(pid: String, anim: String) -> void:
 		var ap: AnimationPlayer = _player_nodes[pid].get_node_or_null("AnimationPlayer")
 		if not ap or not ap.has_animation(anim) or ap.current_animation == anim:
 			return
-		var actions := ["QB_Throw", "Catch", "Tackle", "Tackle_Fall", "Kick", "Cut", "Truck", "Spin", "Salute","StiffArm"]
-		if ap.is_playing() and ap.current_animation in actions and anim not in actions:
+		if ap.is_playing() and ap.current_animation in ACTIONS and anim not in ACTIONS:
 			return
-		if anim not in actions and not anim.begins_with("Handoff"):
-			ap.get_animation(anim).loop_mode = Animation.LOOP_LINEAR
 		ap.speed_scale = 1.0
-		ap.play(anim, 0.1 if anim in actions else 0.12)
+		if anim in ACTIONS or anim.begins_with("Handoff"):
+			ap.play(anim,.08)
+			return
+		# Keep the stride going between a jog and a sprint. Otherwise start somewhere of the
+		# player's own, so a line of men never breathes or strides in unison.
+		var at := absf(sin(float(pid.hash()%997)))
+		if ap.is_playing() and ap.current_animation in GAITS and anim in GAITS:
+			at = ap.current_animation_position/ap.current_animation_length
+		var clip := ap.get_animation(anim)
+		clip.loop_mode = Animation.LOOP_LINEAR
+		ap.play(anim,.16)
+		ap.seek(at*clip.length,true)
 
 func _sync_3d_visuals(delta: float) -> void:
 	var rec_map := {}
@@ -1320,7 +1457,8 @@ func _sync_3d_visuals(delta: float) -> void:
 			node.rotation.y = lerp_angle(0.0 if p.isOffense else PI,atan2(jog.x,jog.z),smoothstep(0,.28,t))
 			spd = jog.length()*6*t*(1-t)/.8
 		# The rig faces local -Z. Keep the quarterback looking downfield on the drop.
-		if phase != "tackling":
+		var was := node.rotation.y
+		if not p.get("down",false):
 			if p["hasBall"] and _move_kind == "SPIN" and _move_time > 0:
 				node.rotation.y = _spin_start - _spin_side * TAU * smoothstep(0.0,1.0,1.0-_move_time/_move_duration)
 			elif p["role"] == "QB" and phase in ["liveQB", "ballInAir"]:
@@ -1331,8 +1469,14 @@ func _sync_3d_visuals(delta: float) -> void:
 			elif spd > 0.35 and not str(p["role"]).begins_with("OL"):
 				node.rotation.y = lerp_angle(node.rotation.y, atan2(-p["vx"], p["vy"]), 1.0 - exp(-16.0 * delta))
 
+		# Lean into a turn in proportion to how hard it is.
+		var bank := 0.0
+		if delta>0 and spd>2.0 and not p.get("down",false) and not (_move_time>0 and p.hasBall):
+			bank = clampf(angle_difference(was,node.rotation.y)/delta*spd*.02,-.3,.3)
+		node.rotation.z = lerpf(node.rotation.z,bank,1.0-exp(-9.0*delta))
+
 		var ap: AnimationPlayer = node.get_node_or_null("AnimationPlayer")
-		if ap and phase != "tackling":
+		if ap and not p.get("down",false):
 			if phase == "huddleBreak":
 				_play_anim(p.id,"Run" if _huddle>.08 else "PreSnap")
 				ap.speed_scale = clampf(spd/6.25,.6,1.2)
@@ -1352,14 +1496,14 @@ func _sync_3d_visuals(delta: float) -> void:
 				else: _play_anim(p["id"], "Run")
 			elif phase == "liveQB" and p["role"] == "QB":
 				_play_anim(p["id"], "QB_Dropback" if spd > .55 else "QB_Set")
-			elif (p["isOffense"] or p["id"] != _controlled_def_id) and p.get("blocking",false) and phase!="ballInAir":
-				_play_anim(p["id"], "OL_Block")
+			elif (p["isOffense"] or p["id"] != _controlled_def_id) and p.get("blocking",false) and phase in ["liveQB","liveRunner","liveHandoff"]:
+				_play_anim(p["id"], "OL_Block" if p.isOffense else "Rush")
 			elif spd > 0.45:
 				var gait := "Jog" if spd<4.65 else "Run"
 				if p.hasBall: gait += "_Carrier"
 				_play_anim(p.id,gait)
 				if ap.current_animation==gait:
-					ap.speed_scale = clampf(spd/(3.5 if spd<4.65 else 7.2),.35,1.45)
+					ap.speed_scale = clampf(spd/(3.3 if spd<4.65 else 7.4),.4,1.4)
 			else:
 				_play_anim(p["id"], "Idle")
 				ap.speed_scale = 1.0
@@ -1393,9 +1537,11 @@ func _sync_3d_visuals(delta: float) -> void:
 		var holder := _find_player("QB") if winding_up else _find_ball_carrier()
 		if not holder.is_empty() and _player_nodes.has(holder["id"]):
 			var model: Node3D = _player_nodes[holder["id"]]
-			var grip: Node3D = model.get_meta("grip", null)
-			if grip:
-				_ball_node.global_position = grip.global_position
+			var grip := _grip(model)
+			_ball_node.global_position = grip.origin
+			# The ball lies along the forearm that carries it.
+			var arm := grip.basis.orthonormalized()
+			_ball_node.global_basis = Basis(arm.x,-arm.z,arm.y)
 	if phase in ["huddleBreak","preSnap"] and selected_play.get("id") != "play_fg":
 		_ball_node.position = _world_pos(0,ball_yardline-.22,.16)
 	elif phase in ["liveHandoff","liveQB"] and _elapsed_play < .26:
@@ -1403,12 +1549,13 @@ func _sync_3d_visuals(delta: float) -> void:
 		_ball_node.position = _world_pos(0,ball_yardline-.22,.16).lerp(_ball_node.position,snap)
 		_ball_node.position.y += .24*sin(PI*snap)
 	if phase=="liveHandoff" and _handoff_t>.12:
-		var give: Node3D = _player_nodes["o_qb"].get_meta("grip")
-		var take: Node3D = _player_nodes["o_hb"].get_meta("grip")
-		var exchange := give.global_position.lerp(take.global_position,smoothstep(.24,.42,_handoff_t))
+		var give := _grip(_player_nodes["o_qb"]).origin
+		var take := _grip(_player_nodes["o_hb"]).origin
+		var exchange := give.lerp(take,smoothstep(.24,.42,_handoff_t))
 		_ball_node.global_position = _ball_node.global_position.lerp(exchange,smoothstep(.12,.26,_handoff_t))
 	if phase == "ballInAir" and not winding_up:
-		_ball_node.rotation.z += delta * 18.0
+		# A spiral with its nose along the throw.
+		_ball_node.rotation = Vector3(0,atan2(ball_state["sx"]-ball_state["tx"],ball_state["ty"]-ball_state["sy"]),_ball_node.rotation.z+delta*18.0)
 		_target_ring.visible = not ball_state.get("away",false)
 		_target_ring.position = _world_pos(ball_state["tx"], ball_state["ty"], 0.07)
 	else:
@@ -1608,11 +1755,14 @@ func _setup_formation(play: Dictionary) -> void:
 			var pnode: Node3D = _player_scene.instantiate()
 			pnode.position = _world_pos(sp[3], sp[4], 0.0)
 			pnode.rotation.y = 0.0 if off_side else PI
-			if sp[1] in ["HB","QB"]: pnode.scale = Vector3(1.02,.97 if sp[1]=="HB" else 1.01,1.04)
-			if sp[1] in ["TE","FB","LB1","LB2","LB3"]: pnode.scale = Vector3(1.12,1.05,1.10)
-			if sp[1] in ["WR1","WR2","CB1","CB2","S1","S2"]: pnode.scale = Vector3(.94,1.025,.90)
+			if sp[1] in ["HB","QB"]: pnode.scale = Vector3(1.03,.97 if sp[1]=="HB" else 1.01,1.04)
+			if sp[1] in ["TE","FB","LB1","LB2","LB3"]: pnode.scale = Vector3(1.11,1.04,1.10)
+			if sp[1] in ["WR1","WR2","CB1","CB2","S1","S2"]: pnode.scale = Vector3(.97,1.015,.95)
 			if str(sp[1]).begins_with("OL") or str(sp[1]).begins_with("DL"):
-				pnode.scale = Vector3(1.24,1.065,1.26)
+				pnode.scale = Vector3(1.24,1.05,1.26)
+			# Bigger men have bigger bodies, not bigger heads.
+			var bones: Skeleton3D = pnode.find_children("*","Skeleton3D",true,false)[0]
+			bones.set_bone_pose_scale(bones.find_bone("Head"),Vector3(1.03/pnode.scale.x,1.0/pnode.scale.y,1.03/pnode.scale.z))
 			var tm := user_team if (off_side != is_defense_turn) else cpu_team
 			var is_away_white := (off_side == is_defense_turn)
 			_tint_player_node(pnode, tm, p_dict["num"], is_away_white, p_dict["displayName"])
@@ -1632,98 +1782,75 @@ func _setup_formation(play: Dictionary) -> void:
 	ball_state = {"x": 0.0, "y": los - 2.0, "z": 1.2, "sx": 0.0, "sy": los - 2.0, "tx": 0.0, "ty": los, "p": 0.0, "dur": 0.6, "lob": false, "target": ""}
 	_rebuild_route_ribbons(play)
 
+const KIT := preload("res://assets/shaders/kit.gdshader")
+const SKIN_TONES := ["#8a5a40","#74482f","#9c6a49","#5f3a28","#b07a55","#e0a985","#edbf9c","#7f523a"]
+
+func _kit(base: Color, trim: Color, gloss: float, a := Vector2(-9,-9), b := Vector2(-9,-9), shine := 0.0) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = KIT
+	for entry in [["base",base],["trim",trim],["gloss",gloss],["stripe_a",a],["stripe_b",b],["shine",shine]]:
+		m.set_shader_parameter(entry[0],entry[1])
+	return m
+
 func _tint_player_node(root: Node, team: Dictionary, jersey_num: int, away_white: bool, surname: String) -> void:
 	var pri := Color(team.get("primaryHex", "#C60C30"))
 	var sec := Color(team.get("secondaryHex", "#FFFFFF"))
-	var j_col := Color("#e5e6ea") if away_white else pri.darkened(.09)
+	var white := Color("#e9eaee")
+	var jersey := white if away_white else pri.darkened(.06)
 	var num_col := pri if away_white else Color.WHITE
-
-	var m0 := StandardMaterial3D.new() # Jersey & Socks
-	m0.albedo_color = j_col
-	m0.roughness = 0.58
-	var m1 := StandardMaterial3D.new() # Glossy Helmet & Pants
-	m1.albedo_color = sec if team.get("abbr") in ["DAL","NE","LV","DET"] else pri
-	var pants := StandardMaterial3D.new()
-	pants.albedo_color = pri if away_white else Color("#f7f7f4")
-	pants.roughness = 0.82
-	m1.metallic = 0.35
-	m1.roughness = 0.18
-	var m3 := StandardMaterial3D.new() # Facemask/Gloves
-	m3.albedo_color = Color("#CBD5E1")
-	m3.metallic = 0.62
-	m3.roughness = 0.30
-
+	var light_shell: bool = team.get("abbr") in ["DAL","NE","LV","DET"]
+	var shell := sec if light_shell else pri
+	# Stripes need to read against the cloth they sit on.
+	var accent := pri if away_white else (sec if absf(sec.get_luminance()-pri.get_luminance())>.12 else white)
+	var pants := pri if away_white else white
+	var pants_trim := white if away_white else pri
+	var materials := [
+		_kit(jersey,accent,.22,Vector2(.012,.030),Vector2(.042,.060)),
+		_kit(shell,pri if light_shell else white,.84,Vector2(-.017,.017),Vector2(-9,-9),.12),
+		_kit(Color(SKIN_TONES[jersey_num*7%SKIN_TONES.size()]),Color.BLACK,.36),
+		_kit(Color.WHITE,Color.WHITE,.45),
+		_kit(pants,pants_trim,.2,Vector2(-.014,.014)),
+		_kit(pri if away_white else pri.darkened(.1),white,.2,Vector2(.10,.125),Vector2(.14,.165)),
+	]
 	for child in root.find_children("*", "MeshInstance3D", true, false):
 		var mi := child as MeshInstance3D
-		if mi.mesh and mi.mesh.get_surface_count() >= 4:
-			mi.set_surface_override_material(0, m0)
-			mi.set_surface_override_material(1, m1)
-			mi.set_surface_override_material(3, m3)
-			if mi.mesh.get_surface_count() >= 5:
-				mi.set_surface_override_material(4, pants)
+		if mi.mesh and mi.mesh.get_surface_count() == materials.size():
+			for i in materials.size(): mi.set_surface_override_material(i,materials[i])
 
-	# Attach Crisp Chest & Back 3D Jersey Number Labels directly to Spine bone!
-	var skel := root.find_children("*", "Skeleton3D", true, false)
-	if not skel.is_empty():
-		var grip := BoneAttachment3D.new()
-		grip.bone_name = "HandR"
-		skel[0].add_child(grip)
-		var socket := Marker3D.new()
-		socket.name = "BallSocket"
-		socket.position = Vector3(-0.07,.025,-.04)
-		grip.add_child(socket)
-		root.set_meta("grip", socket)
-		var helmet := BoneAttachment3D.new()
-		helmet.bone_name = "Head"
-		skel[0].add_child(helmet)
-		for side in [-1, 1]:
-			var decal := Sprite3D.new()
-			decal.texture = ThemeFactory.get_tex("res://assets/teams/%s.png" % team["abbr"])
-			decal.pixel_size = 0.165 / decal.texture.get_width()
-			decal.position = Vector3(0.176 * side, 0.175, 0)
-			decal.rotation.y = side * PI / 2
-			decal.double_sided = false
-			helmet.add_child(decal)
-			var shoulder := BoneAttachment3D.new()
-			shoulder.bone_name = "ArmL" if side<0 else "ArmR"
-			skel[0].add_child(shoulder)
-			var number := Label3D.new()
-			number.text = str(jersey_num)
-			number.font = ThemeFactory.font_display
-			number.font_size = 44
-			number.pixel_size = .0023
-			number.position = Vector3(.117*side,-.021,0)
-			number.rotation.y = side*PI/2
-			number.modulate = num_col
-			number.outline_size = 2
-			shoulder.add_child(number)
-		var ba := BoneAttachment3D.new()
-		ba.bone_name = "Spine"
-		skel[0].add_child(ba)
-		if surname.length() > 3 and not surname.right(1).is_valid_int():
-			var nameplate := Label3D.new()
-			nameplate.font = ThemeFactory.font_display
-			nameplate.text = surname.to_upper()
-			nameplate.font_size = 32
-			nameplate.pixel_size = minf(.0022, .023 / surname.length())
-			nameplate.position = Vector3(0, .271, .192)
-			nameplate.modulate = num_col
-			nameplate.outline_size = 3
-			nameplate.double_sided = false
-			ba.add_child(nameplate)
-		for side in [Vector3(0, 0.115, -0.19), Vector3(0, 0.115, 0.19)]:
-			var l3d := Label3D.new()
-			l3d.text = str(jersey_num)
-			l3d.font = ThemeFactory.font_display
-			l3d.font_size = 53
-			l3d.pixel_size = 0.0063
-			l3d.double_sided = false
-			l3d.modulate = num_col
-			l3d.outline_modulate = Color(0, 0, 0, 0.9)
-			l3d.outline_size = 4
-			l3d.position = side
-			if side.z < 0: l3d.rotation_degrees = Vector3(0, 180, 0)
-			ba.add_child(l3d)
+	var skel: Skeleton3D = root.find_children("*", "Skeleton3D", true, false)[0]
+	var attach := func(bone: String, node: Node3D) -> void:
+		var at := BoneAttachment3D.new()
+		at.bone_name = bone
+		skel.add_child(at)
+		at.add_child(node)
+	root.set_meta("skeleton",skel)
+	root.set_meta("hand",skel.find_bone("HandR"))
+	for side in [-1, 1]:
+		var decal := Sprite3D.new()
+		decal.texture = ThemeFactory.get_tex("res://assets/teams/%s.png" % team["abbr"])
+		decal.pixel_size = 0.105 / decal.texture.get_width()
+		decal.position = Vector3(.133*side,.168,.026)
+		decal.rotation = Vector3(0,side*PI/2,0)
+		decal.double_sided = false
+		attach.call("Head",decal)
+	var text := func(value: String, size: int, pixel: float, at: Vector3, turn: Vector3, bone: String) -> void:
+		var l := Label3D.new()
+		l.text = value
+		l.font = ThemeFactory.font_display
+		l.font_size = size
+		l.pixel_size = pixel
+		l.modulate = num_col
+		l.outline_modulate = Color(0,0,0,.75)
+		l.outline_size = 4
+		l.double_sided = false
+		l.position = at
+		l.rotation = turn
+		l.shaded = true
+		attach.call(bone,l)
+	text.call(str(jersey_num),56,.0047,Vector3(0,.075,-.148),Vector3(-.06,PI,0),"Chest")
+	text.call(str(jersey_num),56,.0056,Vector3(0,.055,.151),Vector3.ZERO,"Chest")
+	if surname.length() > 3 and not surname.right(1).is_valid_int():
+		text.call(surname.to_upper(),32,minf(.0022,.023/surname.length()),Vector3(0,.212,.139),Vector3(-.22,0,0),"Chest")
 
 func _rebuild_route_ribbons(play: Dictionary) -> void:
 	for c in _route_group.get_children():

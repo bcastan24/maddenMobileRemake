@@ -330,7 +330,7 @@ func _capture_visual_shots() -> void:
 		await get_tree().create_timer(.39).timeout
 		assert(_active_gameplay.phase == "tackling")
 		await _review_frame("38_tackle")
-		await get_tree().create_timer(.52).timeout
+		await get_tree().create_timer(1.0).timeout
 		assert(_active_gameplay.phase != "tackling")
 		print("Verified play preview and post-contact progression")
 	# Capture Defense Playbook & Defense Field Mode

@@ -790,5 +790,5 @@ def build_stadium_glb():
 
 
 if __name__ == "__main__":
-    build_rigged_player_glb()
+    # The player now comes from build_player_model.mjs; running the old builder would overwrite it.
     build_stadium_glb()
