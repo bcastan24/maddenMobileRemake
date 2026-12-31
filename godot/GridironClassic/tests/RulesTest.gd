@@ -1,8 +1,9 @@
 extends Node
 
 # Possession, clock and scoring rules, checkdowns, play action, pre-snap movement and
-# block shedding. Add rules, passing or defense to run one part at a time.
+# block shedding. Add rules, passing, defense, fronts or screens to run one part at a time.
 # godot --headless --path . res://tests/RulesTest.tscn -- --verify-shots
+const Playbook := preload("res://scripts/gameplay/Playbook.gd")
 const Rules := preload("res://scripts/gameplay/Rules.gd")
 const STEP := 1.0/60
 var failures := 0
@@ -18,8 +19,8 @@ func _ready() -> void:
 		get_tree().quit(1)
 		return
 	seed(11)
-	var parts := {"rules":[_turnovers,_punts,_clock,_periods,_scoring],"passing":[_checkdowns,_play_action],"defense":[_walking,_shedding]}
-	var wanted: Array = parts.get(OS.get_cmdline_user_args()[-1],parts.rules+parts.passing+parts.defense)
+	var parts := {"rules":[_turnovers,_punts,_clock,_periods,_scoring],"passing":[_checkdowns,_play_action],"defense":[_walking,_shedding],"fronts":[_fronts,_trenches],"screens":[_season_weeks,_items_and_sets,_pause_menu]}
+	var wanted: Array = parts.get(OS.get_cmdline_user_args()[-1],parts.rules+parts.passing+parts.defense+parts.fronts+parts.screens)
 	# A part that stops on a script error is never counted, so it cannot pass quietly.
 	var done := 0
 	for part in wanted:
@@ -380,21 +381,18 @@ func _shedding() -> void:
 	var seen := []
 	var won := [0,0]
 	g.shed_graded.connect(func(t,_w): seen.append(t))
-	for at in [.2,.56,.68,.82,.97]:
+	for at in [.2,.56,.63,.68,.82,.97]:
 		g._my_defender().meter = at*g.SHED_CYCLE
 		if not g.locked_up(): await _lock()
 		if seen.size()>0 and not g.shed_graded.get_connections().size()>1: g.shed_graded.connect(func(t,_w): seen.append(t))
 		g._my_defender().meter = at*g.SHED_CYCLE
 		g.shed_block()
-	check(seen==["WAY TOO EARLY","EARLY","GREAT","LATE","WAY TOO LATE"],"the five grades come out in order %s" % [seen])
-	for kind in 2:
-		for n in 24:
-			seed(n+50)
-			if not await _lock(): continue
-			g._my_defender().meter = (.68 if kind==0 else .54)*g.SHED_CYCLE
-			g.shed_block()
-			if not g.locked_up(): won[kind] += 1
-	check(won[0]>=17 and won[1]<=14 and won[1]>=2,"great timing usually works, being early sometimes does (%d and %d of 24)" % won)
+	check(seen==["WAY TOO EARLY","EARLY","GOOD","PERFECT","LATE","WAY TOO LATE"],"the six grades come out in order %s" % [seen])
+	# Presses it takes at each timing, for the matchups that matter.
+	for row in [[60,60,.63,1],[60,99,.63,4],[60,99,.68,2],[99,99,.63,1],[99,60,.56,1],[70,83,.63,2],[60,60,.56,3]]:
+		var took := await _presses(row[0],row[1],row[2])
+		check(took==row[3],"a %d against a %d gets loose in %d presses at %.2f" % [row[0],row[1],took,row[2]])
+	check(await _presses(60,60,.2)==0,"bad timing never does it")
 	var free := 0
 	for n in 16:
 		seed(n+90)
@@ -403,5 +401,132 @@ func _shedding() -> void:
 		for i in 72:
 			if i%6==0: g.shed_block()
 			g._physics_process(STEP)
-		if not g.locked_up(): free += 1
+		if g._my_defender().get("lock","")=="": free += 1
 	check(free<=6,"mashing the button rarely gets him loose (%d of 16)" % free)
+
+# How many identical presses free him, zero if ten do not.
+func _presses(rating: int, blocker: int, at: float) -> int:
+	if not await _lock(rating,blocker): return -1
+	for n in 10:
+		g._my_defender().meter = at*g.SHED_CYCLE
+		g.shed_block()
+		if g._my_defender().lock=="": return n+1
+		# The natural pace: the meter sweeps up again before the next one.
+		for i in 48:
+			g._my_defender().duel = 0.0
+			g._physics_process(STEP)
+			if g._my_defender().lock=="" : return -2
+	return 0
+
+func _view(script: String) -> Control:
+	var v: Control = load("res://scripts/ui/%s.gd" % script).new()
+	add_child(v)
+	v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	await get_tree().process_frame
+	return v
+
+func _words(root: Node) -> String:
+	return " | ".join(root.find_children("*","Label",true,false).map(func(l): return l.text)+root.find_children("*","Button",true,false).map(func(b): return b.text))
+
+func _season_weeks() -> void:
+	var kept := [GameStore.season_campaign,GameStore.profile.duplicate(true)]
+	GameStore.season_campaign = {}
+	GameStore.start_new_season()
+	for score in [[24,17],[10,21]]:
+		var game: Dictionary = GameStore.season_campaign.games[int(GameStore.season_campaign.currentWeek)-1].duplicate()
+		game.merge({"userScore":score[0],"cpuScore":score[1]},true)
+		GameStore.complete_season_game(game,0,0)
+	var v := await _view("ModesHubViews")
+	v.show_screen("SEASON")
+	await get_tree().process_frame
+	check("WEEK 3   /" in _words(v) and "PLAY OFFENSE" in _words(v),"the season opens on the week being played")
+	check(_words(v).count("THIS WEEK")==1 and "THIS WEEK" in _words(v.find_child("Week3",true,false)),"one button is marked as this week")
+	v.find_child("Week2",true,false).pressed.emit()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	check("10  -  21" in _words(v) and "FINAL   /   LOSS" in _words(v),"tapping a past week shows its score")
+	check("PLAY OFFENSE" not in _words(v) and "BACK TO CURRENT WEEK" in _words(v),"a finished game cannot be replayed")
+	check("THIS WEEK" in _words(v.find_child("Week3",true,false)),"this week stays marked while another is open")
+	v.find_child("Week9",true,false).pressed.emit()
+	await get_tree().process_frame
+	check("NOT PLAYED YET" in _words(v) and "PLAY OFFENSE" not in _words(v),"a later week cannot be played early")
+	v.queue_free()
+	GameStore.season_campaign = kept[0]
+	GameStore.profile = kept[1]
+	check(GameStore.teams.all(func(t): return ResourceLoader.exists("res://assets/teams/helmet_%s.png" % t.abbr) and ResourceLoader.exists("res://assets/teams/helmet_%s_left.png" % t.abbr)),"every team has a helmet facing each way")
+
+func _items_and_sets() -> void:
+	var v := await _view("LineupBinderView")
+	v.show_binder()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var pages := func() -> int: return v.find_children("*","GridContainer",true,false).filter(func(n): return not n.is_queued_for_deletion()).size()
+	var before: int = pages.call()
+	for button in v.find_children("*","Button",true,false):
+		if button.text.to_upper()=="COLLECTIBLES":
+			button.pressed.emit()
+			break
+	await get_tree().process_frame
+	await get_tree().process_frame
+	check(v._binder_tab=="Collectibles" and pages.call()==before and before==1,"collectibles replace the player cards (%d page)" % pages.call())
+	v.queue_free()
+	var store := await _view("StoreSetsAuctionView")
+	store.show_sets()
+	store._open_set_detail(GameStore.sets[0])
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var x: Button = store.find_child("CloseSet",true,false)
+	check(x.size.x>=64 and x.size.y>=64,"the X on a set is big enough to hit %s" % x.size)
+	store.queue_free()
+
+func _pause_menu() -> void:
+	await fresh()
+	line_up("play_power_o")
+	g.timeouts = [2,1]
+	hud._refresh_pause()
+	check("2 TIMEOUTS LEFT" in _words(hud._pause_modal) and "1 TIMEOUT LEFT" in _words(hud._pause_modal),"the pause menu shows both teams' timeouts")
+	g.paused = true
+	hud._pause_timeout.pressed.emit()
+	check(g.timeouts==[1,1] and "CALL TIMEOUT (1)" in _words(hud._pause_modal),"its button uses one of yours and only yours")
+	hud._pause_timeout.pressed.emit()
+	check(g.timeouts==[0,1] and hud._pause_timeout.disabled and "OUT OF TIMEOUTS" in _words(hud._pause_modal),"with none left the button is off")
+	g.paused = false
+	g.timeouts = [2,1]
+	g.snap_ball()
+	hud._refresh_pause()
+	check(hud._pause_timeout.disabled,"no timeouts in the middle of a play")
+
+func _fronts() -> void:
+	var shapes := {}
+	for form in Playbook.FRONTS:
+		var call: Array = GameStore.plays.filter(func(p): return p.formation==form and p.category=="Defense")
+		check(not call.is_empty(),"%s has plays to call" % form)
+		await fresh(true)
+		line_up(call[0].id)
+		var men: Array = g.players_state.filter(func(p): return not p.isOffense)
+		var on_line: int = men.filter(func(p): return p.y<g.ball_yardline+2.2).size()
+		var build := {"DL":0,"LB":0,"DB":0}
+		for m in men: build[m.unit] += 1
+		check("%d DL  %d LB  %d DB" % [build.DL,build.LB,build.DB]==Playbook.personnel(form),"%s puts %s on the field, %d on the line" % [form,Playbook.personnel(form),on_line])
+		shapes[str(men.map(func(p): return [p.unit,snappedf(p.startX,.5),snappedf(p.startY,1)]))] = true
+		if form in ["3-4 Odd","3-4 Bear","Nickel 3-3-5","Dime 3-2-6"]: check(build.DL==3,"%s has three down linemen" % form)
+	check(shapes.size()==Playbook.FRONTS.size(),"every front looks different")
+	var nickel := GameStore.get_instance(GameStore.lineup_slots.get("NICKEL",""))
+	if not nickel.is_empty():
+		await fresh(true)
+		line_up("def_n_c1")
+		check(g._find_player("LB3").displayName==GameStore.player_by_id[nickel.templateId].lastName,"the nickel corner in the lineup is the one who plays")
+	var used := {}
+	for i in 60:
+		await fresh()
+		line_up(["play_four_verts","play_power_o","play_quick_out"][i%3])
+		used[Playbook.personnel(g._front())] = true
+	check(used.size()>=3,"the opponent changes personnel too %s" % [used.keys()])
+
+func _trenches() -> void:
+	var ratings := preload("res://scripts/gameplay/Ratings.gd")
+	var line: Array = GameStore.players.filter(func(p): return p.position in ["OT","OG","C"])
+	check(line.all(func(p): return p.stats.has("PBK") and absi(p.stats.PBK-p.baseOvr)<=6),"every lineman has blocking ratings near his overall")
+	var rush: Array = GameStore.players.filter(func(p): return p.position in ["DE","DT"])
+	check(rush.all(func(p): return p.stats.has("BKS") and p.stats.BKS>p.stats.PBK+20),"defensive linemen shed far better than they block")
+	check(is_equal_approx(ratings.shed_need(0),1.0) and ratings.shed_need(-39/49.0)>=3.9,"blocks get harder to beat with the gap in ratings")

@@ -9,8 +9,52 @@ const SOURCES := {
 }
 const KEYS := "SPD ACC AGI STR AWR CTH CIT SPC RTE JMP CAR TRK ELU BCV SPM JKM SFA PBK RBK IBL THP TAS TAM TAD TOR TAK POW BKS PUR PLR MCV ZCV PRS PMV FMV KPW KAC PMB"
 
+# Blocking and block shedding, as an offset from the overall for each position:
+# pass block, run block, impact block, block shedding, power moves, finesse moves.
+const TRENCH := ["PBK","RBK","IBL","BKS","PMV","FMV"]
+const TRENCH_BY_POSITION := {
+	"OT":[2,-1,0,-46,-48,-50],"OG":[0,2,1,-44,-44,-52],"C":[1,1,-1,-45,-46,-52],
+	"TE":[-16,-9,-7,-34,-42,-42],"FB":[-14,-6,0,-32,-40,-44],"HB":[-24,-30,-26,-44,-46,-42],"WR":[-36,-26,-25,-44,-50,-44],
+	"DE":[-46,-44,-40,0,-1,2],"DT":[-42,-38,-36,1,2,-6],"OLB":[-44,-40,-32,-3,-7,0],"MLB":[-46,-40,-30,-1,-8,-10],
+	"CB":[-52,-44,-40,-24,-34,-28],"S":[-50,-42,-34,-14,-26,-22],
+}
+
+# No two cards are alike: each leans a few points toward one skill and away from another,
+# always the same way for the same card.
+static func trench(position: String, overall: int, key: String) -> Dictionary:
+	var offsets: Array = TRENCH_BY_POSITION.get(position,[-50,-50,-50,-50,-50,-50])
+	var seed_ := absi(key.hash()) if key!="" else -1
+	var lean := (seed_%9)-4 if seed_>=0 else 0
+	var style := (seed_/9%9)-4 if seed_>=0 else 0
+	var shifts := [lean,-lean,style,lean,style,-style]
+	var result := {}
+	for i in TRENCH.size(): result[TRENCH[i]] = clampi(overall+int(offsets[i])+shifts[i],20,99)
+	return result
+
+# ---------- One man blocking another ----------
+# Both sides in rating points. A pass rusher leads with whichever move he is better at.
+static func block_power(blocker: Dictionary, run: bool) -> float:
+	var r: Dictionary = blocker.ratings
+	return .65*r.RBK+.2*r.STR+.15*r.IBL if run else .75*r.PBK+.25*r.STR
+
+static func shed_power(rusher: Dictionary, run: bool) -> float:
+	var r: Dictionary = rusher.ratings
+	if run: return .65*r.BKS+.2*r.STR+.15*r.PMV
+	return .4*r.BKS+maxf(.45*r.PMV+.15*r.STR,.45*r.FMV+.15*r.AGI)
+
+# Above zero the defender is the better man. One is the gap between a 50 and a 99.
+static func duel(rusher: Dictionary, blocker: Dictionary, run: bool) -> float:
+	return (shed_power(rusher,run)-block_power(blocker,run))/49.0
+
+# How much well-timed work it takes to get off a block. Even ratings take one good move and
+# every 13 points the blocker is better by takes another, up to four.
+static func shed_need(edge: float) -> float:
+	return clampf(1.0-edge*49.0/13.0,.35,4.0)
+
 static func resolve(card: Dictionary, boosts: Array = []) -> Dictionary:
 	var stats: Dictionary = card.get("stats",{})
+	if card.has("position") and not stats.has("PBK"):
+		stats = stats.merged(trench(card.position,int(card.get("baseOvr",75)),str(card.get("id",""))))
 	var result := {}
 	for key in KEYS.split(" "):
 		result[key] = int(stats.get(key,stats.get(SOURCES.get(key,key),card.get("baseOvr",75))))

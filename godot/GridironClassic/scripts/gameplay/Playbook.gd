@@ -23,14 +23,48 @@ const FORMATIONS := {
 
 const FRONT := {"DL1":[-3.5,1],"DL2":[-1,1],"DL3":[1.5,1],"DL4":[4,1],"LB1":[-4.5,4.5],"LB2":[0,4.8],"LB3":[4.5,4.5],"CB1":[-15,4],"CB2":[15,4],"S1":[-7,12],"S2":[7,12]}
 const FRONTS := {
-	"4-3 Under": {"DL1":[-4,1],"DL2":[-1.5,1],"DL3":[1,1],"DL4":[3.5,1],"LB3":[5.6,2.4]},
+	"4-3 Over": {},
+	"4-3 Under": {"DL1":[-4,1],"DL2":[-1.5,1],"DL3":[1,1],"DL4":[3.5,1],"LB3":[5.8,1.5]},
 	"4-3 Stack": {"LB1":[-3.6,5],"LB2":[0,5],"LB3":[3.6,5]},
-	"4-6 Bear": {"DL1":[-4.2,1],"DL4":[4.2,1],"S2":[6.2,5.5],"S1":[0,13]},
-	"3-4 Odd": {"DL1":[-3.4,1],"DL2":[-.6,1],"DL3":[2.6,1],"DL4":[5.6,1.4],"LB1":[-5,4],"LB2":[-1.2,4.8],"LB3":[2.8,4.8]},
-	"Nickel 2-4-5": {"DL1":[-4.6,1],"DL2":[-1.4,1],"DL3":[1.4,1],"DL4":[4.6,1],"LB1":[-3.8,5],"LB2":[.4,5],"LB3":[5.6,5]},
-	"Dime Flat": {"DL1":[-4.6,1],"DL4":[4.6,1],"LB1":[-5.6,5.8],"LB2":[0,5.8],"LB3":[5.6,5.8],"S1":[-7,14],"S2":[7,14]},
-	"Goal Line": {"DL1":[-3.2,1],"DL2":[-1,1],"DL3":[1.2,1],"DL4":[3.4,1],"LB1":[-5,2.8],"LB2":[0,3.4],"LB3":[5,2.8],"CB1":[-15,2.5],"CB2":[15,2.5],"S1":[-4,7],"S2":[4,7]},
+	"4-6 Bear": {"DL1":[-3.6,1],"DL2":[-1.2,1],"DL3":[1.2,1],"DL4":[3.6,1],"LB1":[-5.5,1.4],"LB3":[5.5,1.4],"LB2":[-1.6,4.6],"S2":[3.4,7.0],"S1":[0,13]},
+	"3-4 Odd": {"DL1":[-3.2,1],"DL2":[0,1],"DL3":[3.2,1],"DL4":[5.9,1.3],"LB1":[-5.9,1.5],"LB2":[-1.8,4.8],"LB3":[1.8,4.8]},
+	"3-4 Bear": {"DL1":[-2.1,1],"DL2":[0,1],"DL3":[2.1,1],"DL4":[5.0,1.2],"LB1":[-5.0,1.3],"LB2":[-1.7,4.4],"LB3":[1.7,4.4],"S2":[6,8]},
+	"Nickel 4-2-5": {"DL1":[-4.4,1],"DL2":[-1.3,1],"DL3":[1.3,1],"DL4":[4.4,1],"LB1":[-2.2,4.8],"LB2":[2.2,4.8],"LB3":[8,4.5]},
+	"Nickel 2-4-5": {"DL1":[-5.4,1.3],"DL2":[-1.4,1],"DL3":[1.4,1],"DL4":[5.4,1.3],"LB1":[-1.9,4.6],"LB2":[1.9,4.6],"LB3":[8,4.5]},
+	"Nickel 3-3-5": {"DL1":[-3,1],"DL2":[0,1],"DL3":[3,1],"DL4":[5.8,1.4],"LB1":[-3.2,4.6],"LB2":[.8,4.8],"LB3":[8,4.5]},
+	"Dime 4-1-6": {"DL1":[-4.6,1],"DL2":[-1.4,1],"DL3":[1.4,1],"DL4":[4.6,1],"LB1":[-7.5,5],"LB2":[0,4.8],"LB3":[8,5],"S1":[-7,14],"S2":[7,14]},
+	"Dime 3-2-6": {"DL1":[-3.2,1],"DL2":[0,1],"DL3":[3.2,1],"DL4":[5.8,1.4],"LB1":[-7.5,5],"LB2":[-.8,4.8],"LB3":[8,5],"S1":[-7,14],"S2":[7,14]},
+	"Goal Line": {"DL1":[-3.2,1],"DL2":[-1,1],"DL3":[1.2,1],"DL4":[3.4,1],"LB1":[-5.2,1.5],"LB2":[0,3.4],"LB3":[5.2,1.5],"CB1":[-15,2.5],"CB2":[15,2.5],"S1":[-4,6],"S2":[4,6]},
 }
+
+# Who fills each spot: what he is called and the lineup slot he comes from. The four DL roles
+# are always the men who rush by default, so in a three-man front the fourth is a standing
+# outside linebacker, and extra defensive backs come in for linebackers.
+const MEN := {"DL1":["LE","DE1"],"DL2":["DT","DT1"],"DL3":["DT","DT2"],"DL4":["RE","DE2"],"LB1":["LOLB","OLB1"],"LB2":["MLB","MLB1"],"LB3":["ROLB","OLB2"],"CB1":["CB","CB1"],"CB2":["CB","CB2"],"S1":["FS","FS"],"S2":["SS","SS"]}
+const THREE_DOWN := {"DL2":["NT","DT1"],"DL3":["RE","DE2"],"DL4":["ROLB","OLB2"],"LB3":["ILB","MLB_FLEX"]}
+const PACKAGES := {
+	"3-4 Odd": THREE_DOWN,
+	"3-4 Bear": THREE_DOWN,
+	"Nickel 4-2-5": {"LB1":["LOLB","OLB1"],"LB3":["NB","NICKEL"]},
+	"Nickel 2-4-5": {"DL1":["LOLB","OLB1"],"DL4":["ROLB","OLB2"],"LB1":["ILB","MLB_FLEX"],"LB3":["NB","NICKEL"]},
+	"Nickel 3-3-5": {"DL2":["NT","DT1"],"DL3":["RE","DE2"],"DL4":["ROLB","OLB2"],"LB3":["NB","NICKEL"]},
+	"Dime 4-1-6": {"LB1":["DB","DIME"],"LB3":["NB","NICKEL"]},
+	"Dime 3-2-6": {"DL2":["NT","DT1"],"DL3":["RE","DE2"],"DL4":["ROLB","OLB2"],"LB1":["DB","DIME"],"LB3":["NB","NICKEL"]},
+}
+const CARD_POSITION := {"LE":"DE","RE":"DE","DT":"DT","NT":"DT","LOLB":"OLB","ROLB":"OLB","MLB":"MLB","ILB":"MLB","CB":"CB","NB":"CB","DB":"CB","FS":"S","SS":"S"}
+
+static func man(formation: String, role: String) -> Array:
+	return PACKAGES.get(formation,{}).get(role,MEN[role])
+
+# Which kind of body he is: DL, LB or DB.
+static func unit(formation: String, role: String) -> String:
+	var called: String = CARD_POSITION[man(formation,role)[0]]
+	return "DL" if called in ["DE","DT"] else ("LB" if called.ends_with("LB") else "DB")
+
+static func personnel(formation: String) -> String:
+	var count := {"DL":0,"LB":0,"DB":0}
+	for role in MEN: count[unit(formation,role)] += 1
+	return "%d DL  %d LB  %d DB" % [count.DL,count.LB,count.DB]
 
 # Landmarks for the zone defenders. Anyone a coverage leaves out plays man.
 const COVER_2 := {"CB1":[-12,4],"CB2":[12,4],"LB1":[-6,9],"LB2":[0,10],"LB3":[6,9],"S1":[-10,20],"S2":[10,20]}

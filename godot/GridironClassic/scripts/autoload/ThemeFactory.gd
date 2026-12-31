@@ -497,6 +497,15 @@ func add_stadium(parent: Control) -> void:
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	parent.add_child(bg)
 
+# Rendered by tests/HelmetRender.tscn, once facing each way so logos and letters read correctly.
+func helmet(team: String, facing_left: bool, dims: Vector2) -> TextureRect:
+	var art := TextureRect.new()
+	art.texture = get_tex("res://assets/teams/helmet_%s%s.png" % [team,"_left" if facing_left else ""])
+	art.custom_minimum_size = dims
+	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	return art
+
 func section_tab(title: String, selected: bool) -> Button:
 	var tab := make_button(title, "metallic", 18)
 	tab.custom_minimum_size.y = 55

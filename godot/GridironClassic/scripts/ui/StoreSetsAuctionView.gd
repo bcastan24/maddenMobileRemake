@@ -255,7 +255,8 @@ func _build_sets() -> void:
 		dl.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		tv.add_child(dl)
 		tv.add_child(ThemeFactory.make_label("PROGRESS      %d / %d" % [filled, tot], 17, ThemeFactory.C_WARNING_TEXT, true))
-		var open_b := ThemeFactory.make_button("OPEN SET TRAY", "success" if filled == tot else "primary", 13)
+		var open_b := ThemeFactory.make_button("OPEN SET TRAY", "success" if filled == tot else "primary", 20)
+		open_b.custom_minimum_size.y = 60
 		var progress := ProgressBar.new()
 		progress.show_percentage = false
 		progress.custom_minimum_size.y = 8
@@ -296,24 +297,27 @@ func _open_set_detail(s_def: Dictionary) -> void:
 	stage.add_child(v)
 	var hdr := HBoxContainer.new()
 	hdr.add_theme_constant_override("separation", 10)
-	hdr.custom_minimum_size.y = 49
+	hdr.custom_minimum_size.y = 72
 	var page := GameStore.sets.find(s_def)
-	var prev := ThemeFactory.make_button("PREVIOUS","metallic",16)
+	var prev := ThemeFactory.make_button("PREVIOUS","metallic",21)
 	prev.pressed.connect(func(): _open_set_detail(GameStore.sets[wrapi(page-1,0,GameStore.sets.size())]))
 	hdr.add_child(prev)
-	var nxt := ThemeFactory.make_button("NEXT","metallic",16)
+	var nxt := ThemeFactory.make_button("NEXT","metallic",21)
 	nxt.pressed.connect(func(): _open_set_detail(GameStore.sets[(page+1)%GameStore.sets.size()]))
-	hdr.add_child(ThemeFactory.make_label("%s (%d/%d)" % [s_def["title"].to_upper(), filled, tot], 20, Color.WHITE, true))
+	hdr.add_child(ThemeFactory.make_label("%s (%d/%d)" % [s_def["title"].to_upper(), filled, tot], 24, Color.WHITE, true))
 	var sp := Control.new(); sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL; hdr.add_child(sp)
-	var ab := ThemeFactory.make_button("AUTO ADD", "primary", 13)
+	var ab := ThemeFactory.make_button("AUTO ADD", "primary", 21)
 	ab.pressed.connect(func(): GameStore.auto_add_set(s_def); _open_set_detail(s_def))
-	var cb := ThemeFactory.make_button("CLAIM", "success", 13)
+	var cb := ThemeFactory.make_button("CLAIM", "success", 21)
 	ab.disabled = GameStore.set_locked(s_def) or filled==tot
 	cb.disabled = filled<tot or GameStore.set_locked(s_def)
 	cb.pressed.connect(func(): GameStore.claim_set(s_def); _detail_modal.visible = false; show_sets())
-	var xb := ThemeFactory.make_button("X", "danger", 13)
+	var xb := ThemeFactory.make_button("X", "danger", 28)
 	xb.pressed.connect(func(): _detail_modal.visible = false; show_sets())
 	hdr.add_child(ab); hdr.add_child(cb); hdr.add_child(nxt); hdr.add_child(xb)
+	for b in [prev,ab,cb,nxt]: b.custom_minimum_size = Vector2(138,66)
+	xb.custom_minimum_size = Vector2(84,66)
+	xb.name = "CloseSet"
 	v.add_child(hdr)
 
 	var mid := HBoxContainer.new(); mid.add_theme_constant_override("separation", 16)
@@ -324,7 +328,10 @@ func _open_set_detail(s_def: Dictionary) -> void:
 	slot_grid.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var collectible: bool = s_def["reqKind"] == "collectible"
 	var cid: String = s_def.get("reqId","")
-	var dims := Vector2(112,151)
+	# As big as the rows allow: one row of five fills the page, two still clear the bench.
+	var rows := ceili(tot/5.0)
+	var tall := minf(216,(405.0-4*(rows-1))/rows)
+	var dims := Vector2(roundf(tall*.742),roundf(tall))
 	var empty := -1
 	for idx in range(1,tot+1):
 		var item: Dictionary = prog["slots"].get(str(idx),{})
@@ -815,7 +822,8 @@ func _open_earn_popup(s_def: Dictionary, idx: int) -> void:
 	close.pressed.connect(shade.queue_free)
 	actions.add_child(close)
 	for b in actions.get_children():
-		b.custom_minimum_size = Vector2(0,52)
+		b.custom_minimum_size = Vector2(0,66)
+		b.add_theme_font_size_override("font_size",21)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
 func _set_card(collectible: bool, id: String, dims: Vector2) -> Control:

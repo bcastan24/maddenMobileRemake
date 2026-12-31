@@ -141,9 +141,11 @@ func _process(_delta: float) -> void:
 		var pips: Array = (_cpu_pips if side else _usr_pips).get_children()
 		for i in pips.size(): pips[i].modulate.a = 1.0 if i<sim.timeouts[side] else .18
 	var may_stop: bool = sim.can_call_timeout()
-	_timeout_button.visible = may_stop
+	# With the clock already stopped the button stays out of the way; the pause menu still has it.
+	_timeout_button.visible = may_stop and (sim.clock_running or sim._clock_hold>0)
 	_timeout_button.text = "TIMEOUT (%d)" % sim.timeouts[0]
-	_presnap_timeout.visible = may_stop and sim.phase=="preSnap"
+	_presnap_timeout.visible = may_stop and sim.phase=="preSnap" and (sim.clock_running or sim._clock_hold>0)
+	_presnap_timeout.text = "TIMEOUT (%d)" % sim.timeouts[0]
 	_refresh_shed()
 	if _down_marker.visible: _down_marker.queue_redraw()
 	if sim.mode_kind == "liveEvent":
@@ -292,7 +294,7 @@ func _build_hud() -> void:
 
 	var pause_b := ThemeFactory.make_button("||", "light", 14)
 	pause_b.custom_minimum_size = Vector2(38, 30)
-	pause_b.pressed.connect(func(): _pause_modal.visible = true; sim.paused = true)
+	pause_b.pressed.connect(func(): sim.paused = true; _refresh_pause(); _pause_modal.visible = true)
 	top.add_child(pause_b)
 
 	# Action Popup Banner (TOUCHDOWN! / SACKED! / CATCH!)
@@ -458,7 +460,7 @@ func _build_hud() -> void:
 	_on_touch(_shed_button,func(): sim.shed_block())
 	_shed_meter = _ShedMeter.new()
 	_shed_meter.field = sim
-	_shed_meter.size = Vector2(230,92)
+	_shed_meter.size = Vector2(270,124)
 	_shed_meter.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_shed_meter.visible = false
 	add_child(_shed_meter)
@@ -651,7 +653,7 @@ func _refresh_playcall_ui() -> void:
 	var on_def: bool = (sim != null) and sim.is_defense_turn
 	_pc_back_btn.visible = not _sub_cat.is_empty()
 	_pc_title_lbl.text = (_sub_cat.to_upper() if not _sub_cat.is_empty() else ("DEFENSE PLAYCALL" if on_def else "PLAYCALL"))
-	_pc_pers_lbl.text = "DEFENSE PERSONNEL  |  4 DL  3 LB  4 DB" if on_def else "OFFENSE PERSONNEL  |  1 RB  1 TE  3 WR"
+	_pc_pers_lbl.text = "%s  |  %s" % (["PERSONNEL",Playbook.personnel(_sub_cat)] if _play_tab=="Formation" and _sub_cat!="" else ["DEFENSE","PICK A FORMATION"]) if on_def else "OFFENSE PERSONNEL  |  1 RB  1 TE  3 WR"
 	_pc_flip_chk.add_theme_stylebox_override("panel", ThemeFactory.make_flat(ThemeFactory.C_WARNING if _flip_pending else ThemeFactory.C_ON_MODAL, ThemeFactory.C_BORDER_INPUT, 1, 2))
 
 	for tb in _pc_tab_btns.keys():
@@ -684,6 +686,10 @@ func _refresh_playcall_ui() -> void:
 		for p in side_plays:
 			var f: String = p.get("formation", "Singleback")
 			seen_forms[f] = int(seen_forms.get(f, 0)) + 1
+		if on_def:
+			for f in Playbook.FRONTS:
+				if seen_forms.has(f): _add_front_card(f,int(seen_forms[f]))
+			return
 		for f in seen_forms.keys():
 			_add_category_stencil_card(f, "%d PLAYS" % int(seen_forms[f]), f == seen_forms.keys()[0], true)
 		return
@@ -728,6 +734,38 @@ func _add_category_stencil_card(title: String, count_txt: String, suggested: boo
 	card.add_child(hit)
 	_pc_grid.add_child(card)
 
+# A defensive front: the men where they really line up, and who they are.
+func _add_front_card(form: String, count: int) -> void:
+	var card := PanelContainer.new()
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.custom_minimum_size = Vector2(250,190)
+	card.add_theme_stylebox_override("panel",ThemeFactory.make_flat(Color("#0A0C10"),ThemeFactory.C_BORDER,1,2))
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation",0)
+	var diag := _PlayDiagramDraw.new()
+	diag.play_def = {"formation":form}
+	diag.close_up = true
+	diag.is_def = true
+	diag.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	diag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(diag)
+	for line in [[form.to_upper(),21,Color.WHITE,"%d PLAYS" % count],[Playbook.personnel(form),17,ThemeFactory.C_WARNING_TEXT,""]]:
+		var row := HBoxContainer.new()
+		var left := ThemeFactory.make_label(line[0],line[1],line[2],true)
+		left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(left)
+		row.add_child(ThemeFactory.make_label(line[3],16,ThemeFactory.C_MUTED,true))
+		v.add_child(row)
+	card.add_child(v)
+	var hit := Button.new()
+	hit.flat = true
+	hit.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	hit.pressed.connect(func():
+		_sub_cat = form
+		_refresh_playcall_ui())
+	card.add_child(hit)
+	_pc_grid.add_child(card)
+
 func _add_play_diagram_card(p: Dictionary) -> void:
 	var card := PanelContainer.new()
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -748,6 +786,11 @@ func _add_play_diagram_card(p: Dictionary) -> void:
 	# Clean S21 Bottom Row: PLAY NAME (left) | PASS / RUN / DEF / BLITZ (right)
 	var bot_r := HBoxContainer.new()
 	bot_r.add_child(ThemeFactory.make_label(p["name"].to_upper(), 17, Color.WHITE, false, true))
+	if diag.is_def:
+		# Say which front it comes from, so calls can be told apart by formation.
+		var front := ThemeFactory.make_label(p.formation.to_upper(),14,ThemeFactory.C_WARNING_TEXT,true)
+		front.position = Vector2(8,4)
+		diag.add_child(front)
 	var sp := Control.new(); sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL; bot_r.add_child(sp)
 	var stag: String = p.get("shortTag", "PASS")
 	var tag_col := ThemeFactory.C_DANGER_TEXT if stag == "BLITZ" else (ThemeFactory.C_SUCCESS_TEXT if stag == "RUN" else ThemeFactory.C_ACCENT_TEXT)
@@ -834,39 +877,126 @@ func _build_playover_modal() -> void:
 	_playover_panel.add_child(v)
 	add_child(_playover_panel)
 
+var _pause_teams := []
+var _pause_state: Label
+var _pause_timeout: Button
+var _pause_note: Label
+
 func _build_pause_modal() -> void:
 	_pause_modal = PanelContainer.new()
-	_pause_modal.set_anchors_preset(Control.PRESET_CENTER)
-	_pause_modal.offset_left = -240; _pause_modal.offset_right = 240; _pause_modal.offset_top = -140; _pause_modal.offset_bottom = 140
+	_pause_modal.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_pause_modal.visible = false
-	_pause_modal.add_theme_stylebox_override("panel", ThemeFactory.make_flat(ThemeFactory.C_SURFACE, ThemeFactory.C_BORDER, 2, 4))
+	_pause_modal.z_index = 20
+	_pause_modal.add_theme_stylebox_override("panel",ThemeFactory.make_flat(Color(0,0,0,.72)))
+	var center := CenterContainer.new()
+	_pause_modal.add_child(center)
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size = Vector2(820,0)
+	var sb := ThemeFactory.make_flat(Color("#14161c"),ThemeFactory.C_BORDER,2,6)
+	sb.set_content_margin_all(22)
+	panel.add_theme_stylebox_override("panel",sb)
+	center.add_child(panel)
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 10)
-	var h := HBoxContainer.new()
-	h.add_child(ThemeFactory.make_label("GAME PAUSED", 20, Color.WHITE, true))
-	var sp := Control.new(); sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL; h.add_child(sp)
-	var res := ThemeFactory.make_button("RESUME", "success", 14)
-	res.pressed.connect(func(): _pause_modal.visible = false; sim.paused = false)
-	h.add_child(res)
-	v.add_child(h)
-	var sc := ScrollContainer.new(); sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	v.add_child(sc)
-	var brow := HBoxContainer.new(); brow.add_theme_constant_override("separation", 10)
-	if context.get("kind") == "season":
-		var sv := ThemeFactory.make_button("SAVE & EXIT SEASON GAME", "primary", 14)
-		sv.pressed.connect(func():
+	v.add_theme_constant_override("separation",14)
+	panel.add_child(v)
+	var title := ThemeFactory.make_label("GAME PAUSED",34,Color.WHITE,true)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(title)
+
+	# Score, situation and the timeouts each side has left.
+	var board := HBoxContainer.new()
+	board.add_theme_constant_override("separation",14)
+	v.add_child(board)
+	_pause_state = ThemeFactory.make_label("",23,ThemeFactory.C_WARNING_TEXT,true)
+	_pause_state.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_pause_state.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_pause_state.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_pause_state.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	for side in 2:
+		var box := PanelContainer.new()
+		box.custom_minimum_size = Vector2(270,0)
+		box.add_theme_stylebox_override("panel",ThemeFactory.make_flat(Color("#0b0c10"),ThemeFactory.C_BORDER,1,4))
+		var col := VBoxContainer.new()
+		col.add_theme_constant_override("separation",4)
+		box.add_child(col)
+		var line := HBoxContainer.new()
+		line.alignment = BoxContainer.ALIGNMENT_CENTER
+		line.add_theme_constant_override("separation",14)
+		var logo := TextureRect.new()
+		logo.custom_minimum_size = Vector2(72,72)
+		logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		var score := ThemeFactory.make_label("0",52,Color.WHITE,true,true)
+		line.add_child(logo)
+		line.add_child(score)
+		col.add_child(line)
+		var pips := HBoxContainer.new()
+		pips.alignment = BoxContainer.ALIGNMENT_CENTER
+		pips.add_theme_constant_override("separation",6)
+		for i in 3:
+			var pip := Panel.new()
+			pip.custom_minimum_size = Vector2(46,12)
+			pip.add_theme_stylebox_override("panel",ThemeFactory.make_flat(Color("#ffd84a"),Color.TRANSPARENT,0,3))
+			pips.add_child(pip)
+		col.add_child(pips)
+		var left := ThemeFactory.make_label("",19,Color.WHITE,true)
+		left.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		col.add_child(left)
+		_pause_teams.append({"logo":logo,"score":score,"pips":pips,"left":left})
+		board.add_child(box)
+		if side==0: board.add_child(_pause_state)
+
+	var button := func(text: String, look: String, action: Callable) -> Button:
+		var b := ThemeFactory.make_button(text,look,25)
+		b.custom_minimum_size = Vector2(0,78)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.pressed.connect(action)
+		return b
+	var resume := func(): _pause_modal.visible = false; sim.paused = false
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation",14)
+	top.add_child(button.call("RESUME","success",resume))
+	_pause_timeout = button.call("CALL TIMEOUT","primary",func():
+		sim.call_timeout()
+		_refresh_pause())
+	top.add_child(_pause_timeout)
+	v.add_child(top)
+	_pause_note = ThemeFactory.make_label("",17,ThemeFactory.C_MUTED,true)
+	_pause_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(_pause_note)
+	var out := HBoxContainer.new()
+	out.add_theme_constant_override("separation",14)
+	if context.get("kind")=="season":
+		out.add_child(button.call("SAVE & EXIT","metallic",func():
 			var sg: Dictionary = context["game"].duplicate(true)
 			sg.merge(sim.snapshot(),true)
 			GameStore.save_season_progress(sg)
-			exit_requested.emit()
-		)
-		brow.add_child(sv)
-	var qt := ThemeFactory.make_button("QUIT TO HUB", "danger", 14)
-	qt.pressed.connect(func(): exit_requested.emit())
-	brow.add_child(qt)
-	v.add_child(brow)
-	_pause_modal.add_child(v)
+			exit_requested.emit()))
+	out.add_child(button.call("QUIT TO HUB","danger",func(): exit_requested.emit()))
+	v.add_child(out)
 	add_child(_pause_modal)
+
+func _refresh_pause() -> void:
+	var clubs := [sim.user_team,sim.cpu_team]
+	var points := [sim.user_score,sim.cpu_score]
+	var timed: bool = sim._timed()
+	for side in 2:
+		var row: Dictionary = _pause_teams[side]
+		row.logo.texture = ThemeFactory.get_tex("res://assets/teams/%s.png" % clubs[side].get("abbr","KC"))
+		row.score.text = str(points[side])
+		row.pips.visible = timed
+		row.left.visible = timed
+		row.left.text = "%d TIMEOUT%s LEFT" % [sim.timeouts[side],"" if sim.timeouts[side]==1 else "S"]
+		for i in 3: row.pips.get_child(i).modulate.a = 1.0 if i<sim.timeouts[side] else .16
+	var period := "OVERTIME" if sim.quarter>4 else "QUARTER %d" % sim.quarter
+	_pause_state.text = ("%s\n%02d:%02d\n" % [period,sim.clock_sec/60,sim.clock_sec%60] if timed else "")+_situation()
+	_pause_timeout.visible = timed
+	_pause_note.visible = timed
+	_pause_timeout.disabled = not sim.can_call_timeout()
+	_pause_timeout.text = "CALL TIMEOUT (%d)" % sim.timeouts[0]
+	if sim.timeouts[0]==0: _pause_note.text = "YOU ARE OUT OF TIMEOUTS"
+	elif _pause_timeout.disabled: _pause_note.text = "TIMEOUTS CAN BE CALLED BETWEEN PLAYS"
+	else: _pause_note.text = "THE CLOCK IS RUNNING" if sim.clock_running or sim._clock_hold>0 else "THE CLOCK IS ALREADY STOPPED"
 
 # Everything the quarterback can press follows from two facts: the phase, and whether the
 # scramble switch is on. Receiver buttons follow the same switch through the field's projection.
@@ -892,9 +1022,9 @@ func _refresh_shed() -> void:
 	var me: Dictionary = sim._my_defender()
 	var above: Vector3 = sim._world_pos(me.x,me.y,2.7)
 	if sim._cam.is_position_behind(above): return
-	var at: Vector2 = sim._cam.unproject_position(above)-Vector2(115,92)
+	var at: Vector2 = sim._cam.unproject_position(above)-Vector2(135,124)
 	var vs := get_viewport_rect().size
-	_shed_meter.position = Vector2(clampf(at.x,20,vs.x-250),clampf(at.y,80,vs.y-240))
+	_shed_meter.position = Vector2(clampf(at.x,20,vs.x-290),clampf(at.y,80,vs.y-240))
 	_shed_meter.queue_redraw()
 
 func _on_phase_changed(p: String) -> void:
@@ -1075,7 +1205,7 @@ func _on_game_ended(won: bool) -> void:
 			"h2h": GameStore.complete_h2h_drive(sim.h2h_match["id"], sim.user_score)
 			"season":
 				var sg: Dictionary = sim.season_game.duplicate(true)
-				sg["userScore"] = sim.user_score; sg["cpuScore"] = sim.cpu_score
+				sg["userScore"] = sim.user_score; sg["cpuScore"] = sim.cpu_score; sg["quarter"] = sim.quarter
 				GameStore.complete_season_game(sg, sim.drill_pass_yds, sim.drill_rush_yds)
 			"lvl": GameStore.complete_lvl_drive(sim.user_score)
 		exit_requested.emit()
@@ -1142,25 +1272,39 @@ class _PlayDiagramDraw extends Control:
 	var play_def: Dictionary = {}
 	var flipped: bool = false
 	var is_def: bool = false
+	var close_up := false # Just the men near the ball, larger, to compare fronts.
 	func _draw() -> void:
 		var w := size.x; var h := size.y
 		var los_y := h * (0.72 if is_def else 0.66)
 		draw_line(Vector2(6, los_y), Vector2(w - 6, los_y), Color(1, 1, 1, 0.32), 1.2)
-		for ox in [-18, -9, 9, 18]:
-			draw_circle(Vector2(w * 0.5 + ox, los_y + 5.0), 2.3, Color.WHITE)
+		var wide := w/(22.0 if close_up else 44.0)
+		var deep := 5.6 if close_up else 2.15
+		var dot := 6.0 if close_up else 3.8
+		var line_gap := wide*2.0 if close_up else 9.0
+		for ox in [-2, -1, 1, 2]:
+			draw_circle(Vector2(w * 0.5 + ox*line_gap, los_y + (8.0 if close_up else 5.0)), 4.0 if close_up else 2.3, Color.WHITE)
 		draw_rect(Rect2(w * 0.5 - 2.6, los_y + 2.4, 5.2, 5.2), Color.WHITE)
 		if not is_def:
 			draw_circle(Vector2(w * 0.5, los_y + 14.0), 2.1, Color.WHITE)
 
 		var flip_s := -1.0 if flipped else 1.0
 		var routes: Dictionary = play_def.get("routes", {})
-		var wide := w/44.0
 		for role in (Playbook.FRONT if is_def else Playbook.BASE):
 			var pts: Array = routes.get(role,[])
 			var at: Vector2 = Playbook.front_spot(play_def.get("formation",""),role) if is_def else Playbook.offense_spot(play_def.get("formation",""),role)
 			var sx := w*.5+at.x*wide*flip_s
-			var sy := los_y-at.y*2.15+(-2.0 if is_def else 5.0)
-			draw_circle(Vector2(sx, sy), 2.3, Color.WHITE)
+			var sy := los_y-at.y*deep+(-2.0 if is_def else 5.0)
+			if close_up:
+				# Corners split out wide sit at the edges, safeties along the top.
+				sx = clampf(sx,dot+2,w-dot-2)
+				sy = maxf(sy,dot+2)
+			if is_def:
+				# Linemen are squares, linebackers yellow, defensive backs blue.
+				match Playbook.unit(play_def.get("formation",""),role):
+					"DL": draw_rect(Rect2(sx-dot*.9,sy-dot*.9,dot*1.8,dot*1.8),Color("#ff7a5c"))
+					"LB": draw_circle(Vector2(sx,sy),dot,Color("#ffd84a"))
+					_: draw_circle(Vector2(sx,sy),dot,Color("#6cc7ff"))
+			else: draw_circle(Vector2(sx, sy), 2.3, Color.WHITE)
 			if pts.is_empty(): continue
 
 			var cur := Vector2(sx, sy)
@@ -1235,7 +1379,7 @@ class _ActionIcon extends Control:
 		draw_string(ThemeFactory.font_display,Vector2(-60,46),caption,HORIZONTAL_ALIGNMENT_CENTER,120,19,ink)
 
 class _ShedMeter extends Control:
-	const COLORS := {"GREAT":"#58d35a","EARLY":"#f2c230","LATE":"#f2c230","WAY TOO EARLY":"#f0503c","WAY TOO LATE":"#f0503c"}
+	const COLORS := {"PERFECT":"#7df9ff","GOOD":"#58d35a","EARLY":"#f2c230","LATE":"#f2c230","WAY TOO EARLY":"#f0503c","WAY TOO LATE":"#f0503c"}
 	var field: Node3D
 	var held := false
 	var _timing := ""
@@ -1249,26 +1393,33 @@ class _ShedMeter extends Control:
 	func reading() -> bool:
 		return Time.get_ticks_msec()<_until
 	func _draw() -> void:
-		var bar := Rect2(8,58,size.x-16,18)
+		var bar := Rect2(8,58,size.x-16,20)
+		var font: Font = ThemeFactory.font_display
+		var write := func(at_y: float, text: String, px: int, tint: Color) -> void:
+			for pass_ in 2: draw_string(font,Vector2(0,at_y)+Vector2(2,2)*(1-pass_),text,HORIZONTAL_ALIGNMENT_CENTER,size.x,px,tint if pass_ else Color.BLACK)
 		if held:
 			var at := func(t: float) -> float: return bar.position.x+bar.size.x*clampf(t,0,1)
 			var peak: float = field.SHED_PEAK
-			var ok: float = field.SHED_OK
-			var great: float = field.shed_window()
 			draw_rect(bar.grow(4),Color("#0b0c10e6"))
 			draw_rect(bar,Color("#7d231c"))
-			draw_rect(Rect2(at.call(peak-ok),bar.position.y,bar.size.x*ok*2,bar.size.y),Color("#d9a520"))
-			draw_rect(Rect2(at.call(peak-great),bar.position.y,bar.size.x*great*2,bar.size.y),Color("#3fbf4a"))
+			for zone in [[field.SHED_OK,"#d9a520"],[field.shed_window(),"#3fbf4a"],[field.perfect_window(),"#c9fdff"]]:
+				draw_rect(Rect2(at.call(peak-zone[0]),bar.position.y,bar.size.x*zone[0]*2,bar.size.y),Color(zone[1]))
 			var x: float = at.call(field.shed_meter())
 			draw_rect(Rect2(x-3,bar.position.y-7,6,bar.size.y+14),Color.WHITE)
+			# Leverage won so far, one box for each good press this blocker takes.
+			var need: float = field.shed_need()
+			var boxes := ceili(need-.12)
+			var wide := minf(56,(size.x-16)/boxes-5)
+			var from := (size.x-boxes*(wide+5)+5)*.5
+			for i in boxes:
+				var box := Rect2(from+i*(wide+5),84,wide,11)
+				draw_rect(box.grow(2),Color("#0b0c10e6"))
+				draw_rect(Rect2(box.position,Vector2(wide*clampf(field.leverage()/need*boxes-i,0,1),11)),Color("#58d35a"))
+			var rated: Array = field.shed_matchup()
+			write.call(116.0,"YOU %d   VS   BLOCKER %d" % rated,19,Color.WHITE)
 		if reading():
-			var font: Font = ThemeFactory.font_display
-			var text := _timing+("!" if _timing=="GREAT" else "")
-			var under := "BLOCK SHED" if _won else "STILL BLOCKED"
-			for pass_ in 2:
-				var nudge := Vector2(2,2)*(1-pass_)
-				draw_string(font,Vector2(0,28)+nudge,text,HORIZONTAL_ALIGNMENT_CENTER,size.x,30,Color(COLORS[_timing]) if pass_ else Color.BLACK)
-				draw_string(font,Vector2(0,47)+nudge,under,HORIZONTAL_ALIGNMENT_CENTER,size.x,16,Color.WHITE if pass_ else Color.BLACK)
+			write.call(28.0,_timing+("!" if _timing in ["PERFECT","GOOD"] else ""),30,Color(COLORS[_timing]))
+			write.call(47.0,"BLOCK SHED" if _won else ("GAINING LEVERAGE" if _timing in ["PERFECT","GOOD","EARLY","LATE"] else "LOST LEVERAGE"),16,Color.WHITE)
 
 class _DownMarker extends Control:
 	var field: Node3D

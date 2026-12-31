@@ -93,7 +93,8 @@ PA = [
     ("play_pa_wheel", "PA HB Wheel", WI, "HB", dict(HB=[[-7, 1], [-11, 8], [-11, 30]], WR1=[[0, 10], [14, 14]], WR2=[[0, 13], [-9, 26]], TE=[[0, 6], [4, 6]]), 0),
     ("play_pa_boot_slide", "PA Boot Slide", BUN, "FB", dict(FB=[[3, 2], [10, 4]], TE=[[0, 11], [7, 16]], WR2=[[0, 24]], WR1=[[0, 8], [22, 12]], HB=[[-3, 2]]), 0),
 ]
-F43, FU, FS, F46, F34, NK, DM, GLD = "4-3 Over", "4-3 Under", "4-3 Stack", "4-6 Bear", "3-4 Odd", "Nickel 2-4-5", "Dime Flat", "Goal Line"
+F43, FU, FS, F46, F34, NK, DM, GLD = "4-3 Over", "4-3 Under", "4-3 Stack", "4-6 Bear", "3-4 Odd", "Nickel 2-4-5", "Dime 4-1-6", "Goal Line"
+N42, N33, D32, B34 = "Nickel 4-2-5", "Nickel 3-3-5", "Dime 3-2-6", "3-4 Bear"
 # id, name, formation, coverage, blitzers, user defender, suggested, extras
 MAN = [
     ("def_nickel_man", "Cover 2 Man", NK, "man", "", "LB2", 1), ("def_dime_man", "Man 2 Deep", DM, "man", "", "S1", 0),
@@ -101,34 +102,34 @@ MAN = [
     ("def_43_2man", "2 Man Under", F43, "man", "", "LB2", 0), ("def_u_c1", "Cover 1 Press", FU, "one", "", "LB1", 0),
     ("def_u_robber", "Under Robber", FU, "robber", "", "S2", 0), ("def_u_2man", "Under 2 Man", FU, "man", "", "LB2", 0),
     ("def_s_c1", "Stack Cover 1", FS, "one", "", "LB2", 0), ("def_s_spy", "Mike QB Spy", FS, "man", "", "LB2", 0, {"spy": "LB2"}),
-    ("def_34_c1", "34 Cover 1", F34, "one", "", "LB2", 0), ("def_34_2man", "34 2 Man", F34, "man", "", "LB1", 0),
-    ("def_34_robber", "34 Robber", F34, "robber", "", "S2", 0), ("def_n_c1", "Nickel Cover 1", NK, "one", "", "S1", 0),
-    ("def_n_robber", "Nickel Robber", NK, "robber", "", "S2", 0), ("def_n_spy", "Nickel QB Spy", NK, "one", "", "LB2", 0, {"spy": "LB2"}),
-    ("def_d_c1", "Dime Cover 1", DM, "one", "", "S1", 0), ("def_d_robber", "Dime Robber", DM, "robber", "", "S2", 0),
-    ("def_d_spy", "Dime QB Spy", DM, "man", "", "LB2", 0, {"spy": "LB2"}), ("def_46_c1", "Bear Cover 1", F46, "one", "", "S2", 0),
+    ("def_34_c1", "34 Cover 1", B34, "one", "", "LB2", 0), ("def_34_2man", "34 2 Man", F34, "man", "", "LB1", 0),
+    ("def_34_robber", "34 Robber", F34, "robber", "", "S2", 0), ("def_n_c1", "Nickel Cover 1", N42, "one", "", "S1", 0),
+    ("def_n_robber", "Nickel Robber", N33, "robber", "", "S2", 0), ("def_n_spy", "Nickel QB Spy", NK, "one", "", "LB2", 0, {"spy": "LB2"}),
+    ("def_d_c1", "Dime Cover 1", D32, "one", "", "S1", 0), ("def_d_robber", "Dime Robber", DM, "robber", "", "S2", 0),
+    ("def_d_spy", "Dime QB Spy", D32, "man", "", "LB2", 0, {"spy": "LB2"}), ("def_46_c1", "Bear Cover 1", F46, "one", "", "S2", 0),
 ]
 ZONE = [
     ("def_43_cover2", "Cover 2 Zone", F43, "two", "", "LB2", 1), ("def_43_cover3", "Cover 3 Sky", F43, "three", "", "S1", 1),
-    ("def_34_tampa2", "Tampa 2", F34, "tampa", "", "LB2", 0), ("def_nickel_c4", "Cover 4 Drop", NK, "four", "", "S2", 1),
-    ("def_dime_prev", "Prevent Deep", DM, "prevent", "", "S2", 0), ("def_43_tampa2", "43 Tampa 2", F43, "tampa", "", "LB2", 0),
+    ("def_34_tampa2", "Tampa 2", F34, "tampa", "", "LB2", 0), ("def_nickel_c4", "Cover 4 Drop", N42, "four", "", "S2", 1),
+    ("def_dime_prev", "Prevent Deep", D32, "prevent", "", "S2", 0), ("def_43_tampa2", "43 Tampa 2", F43, "tampa", "", "LB2", 0),
     ("def_43_quarters", "Quarters", F43, "four", "", "S1", 0), ("def_43_c6", "Cover 6", F43, "six", "", "S2", 0),
     ("def_u_c3", "Under Cover 3", FU, "three", "", "LB2", 0), ("def_u_c2", "Under Cover 2", FU, "two", "", "LB1", 0),
     ("def_s_c2", "Stack Cover 2", FS, "two", "", "LB2", 0), ("def_s_c4", "Stack Cover 4", FS, "four", "", "S1", 0),
-    ("def_34_c3", "34 Cover 3 Cloud", F34, "three", "", "LB2", 0), ("def_34_c2", "34 Cover 2", F34, "two", "", "LB1", 0),
+    ("def_34_c3", "34 Cover 3 Cloud", F34, "three", "", "LB2", 0), ("def_34_c2", "34 Cover 2", B34, "two", "", "LB1", 0),
     ("def_34_c6", "34 Cover 6", F34, "six", "", "S1", 0), ("def_n_c2", "Nickel Cover 2", NK, "two", "", "LB2", 0),
-    ("def_n_c3", "Nickel Cover 3", NK, "three", "", "LB3", 0), ("def_n_c6", "Nickel Cover 6", NK, "six", "", "S1", 0),
-    ("def_d_c2", "Dime Cover 2", DM, "two", "", "LB2", 0), ("def_d_c4", "Dime Quarters", DM, "four", "", "S2", 0),
+    ("def_n_c3", "Nickel Cover 3", N33, "three", "", "LB3", 0), ("def_n_c6", "Nickel Cover 6", N42, "six", "", "S1", 0),
+    ("def_d_c2", "Dime Cover 2", DM, "two", "", "LB2", 0), ("def_d_c4", "Dime Quarters", D32, "four", "", "S2", 0),
 ]
 BLITZ = [
-    ("def_43_blitz", "Sam Mike Blitz", F43, "man", "LB2 LB3", "LB2", 1), ("def_34_pinch", "Pinch Buck 0", F34, "zero", "LB1 LB2 LB3", "LB1", 0),
+    ("def_43_blitz", "Sam Mike Blitz", F43, "man", "LB2 LB3", "LB2", 1), ("def_34_pinch", "Pinch Buck 0", B34, "zero", "LB1 LB2 LB3", "LB1", 0),
     ("def_nickel_fire", "Nickel Fire Zone", NK, "three", "LB3", "LB3", 1, {"drop": ["DL1"]}), ("def_gl_blitz", "Goal Line Blitz", GLD, "zero", "LB1 LB2 LB3", "LB2", 0),
     ("def_43_will", "Will Fire", F43, "one", "LB1", "LB1", 0), ("def_43_mike", "Mike Blitz", F43, "one", "LB2", "LB2", 0),
     ("def_43_double_fire", "Double Fire", FU, "zero", "LB1 LB3", "LB1", 0), ("def_u_fire_zone", "Fire Zone 3", FU, "three", "LB1", "LB1", 0, {"drop": ["DL4"]}),
     ("def_s_cross", "LB Cross Fire", FS, "one", "LB1 LB2", "LB1", 0), ("def_s_free", "Free Fire", FS, "zero", "S1 LB2", "S1", 0),
     ("def_34_ola", "Sting Pinch", F34, "one", "LB1", "LB1", 0), ("def_34_zone", "34 Zone Blitz", F34, "three", "LB1 LB3", "LB1", 0, {"drop": ["DL4"]}),
-    ("def_34_will_sam", "Will Sam 1", F34, "one", "LB1 LB3", "LB3", 0), ("def_n_dbl_mug", "Double A Gap", NK, "zero", "LB1 LB2", "LB2", 0),
-    ("def_n_cat", "Corner Cat", NK, "robber", "CB2", "CB2", 0), ("def_n_ss", "Strong Safety Blitz", NK, "one", "S2", "S2", 0),
-    ("def_d_overload", "Dime Overload", DM, "zero", "LB2 LB3", "LB3", 0), ("def_d_fire", "Dime Fire Zone", DM, "three", "LB2", "LB2", 0, {"drop": ["DL1"]}),
+    ("def_34_will_sam", "Will Sam 1", F34, "one", "LB1 LB3", "LB3", 0), ("def_n_dbl_mug", "Double A Gap", N42, "zero", "LB1 LB2", "LB2", 0),
+    ("def_n_cat", "Corner Cat", N33, "robber", "CB2", "CB2", 0), ("def_n_ss", "Strong Safety Blitz", N42, "one", "S2", "S2", 0),
+    ("def_d_overload", "Dime Overload", D32, "zero", "LB2 LB3", "LB3", 0), ("def_d_fire", "Dime Fire Zone", DM, "three", "LB2", "LB2", 0, {"drop": ["DL1"]}),
     ("def_46_bear", "46 Bear Blitz", F46, "zero", "LB1 LB2 S2", "LB2", 0), ("def_46_edge", "Bear Edge Heat", F46, "one", "S2", "S2", 0),
 ]
 STOP = [
@@ -140,8 +141,8 @@ STOP = [
     ("def_43_strong", "Run Commit Strong", F43, "one", "LB3", "LB3", 0), ("def_43_weak", "Run Commit Weak", F43, "one", "LB1", "LB1", 0),
     ("def_u_run", "Under Run Fit", FU, "one", "", "LB2", 0), ("def_u_c3_buzz", "Under C3 Buzz", FU, "three", "", "S2", 0),
     ("def_s_run", "Stack Run Fit", FS, "one", "", "LB1", 0), ("def_s_plug", "Stack Gap Plug", FS, "one", "LB2", "LB2", 0),
-    ("def_34_run", "34 Two Gap", F34, "one", "", "LB2", 0), ("def_34_edge", "34 Edge Set", F34, "one", "LB1", "LB1", 0),
-    ("def_34_c3_buzz", "34 C3 Buzz", F34, "three", "", "S2", 0), ("def_n_run", "Nickel Run Fit", NK, "one", "", "LB2", 0),
+    ("def_34_run", "34 Two Gap", B34, "one", "", "LB2", 0), ("def_34_edge", "34 Edge Set", F34, "one", "LB1", "LB1", 0),
+    ("def_34_c3_buzz", "34 C3 Buzz", F34, "three", "", "S2", 0), ("def_n_run", "Nickel Run Fit", N42, "one", "", "LB2", 0),
 ]
 
 

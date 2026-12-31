@@ -82,7 +82,7 @@ foreach ($t in $catalog.teams) {
     $hg.DrawLine($maskPen, 164, 148, 228, 158)
     $hg.DrawLine($maskPen, 154, 170, 218, 180)
     $hg.DrawLine($maskPen, 198, 126, 200, 182)
-    $hbmp.Save("godot/GridironClassic/assets/teams/helmet_$($t.abbr).png", [System.Drawing.Imaging.ImageFormat]::Png)
+    # The game's helmets now come from godot/GridironClassic/tests/HelmetRender.tscn, so these are not saved.
     $maskPen.Dispose(); $decFnt.Dispose(); $sPen.Dispose(); $pGrad.Dispose(); $shellPath.Dispose(); $hg.Dispose(); $hbmp.Dispose()
 }
 
@@ -149,4 +149,4 @@ foreach ($p in $catalog.players) {
     $cagePen.Dispose(); $visorBrush.Dispose(); $hGrad.Dispose(); $hPath.Dispose(); $numFont.Dispose(); $numShadow.Dispose(); $sb.Dispose(); $tRim.Dispose(); $tGrad.Dispose(); $tPath.Dispose(); $pg.Dispose(); $pbmp.Dispose()
 }
 
-Write-Output "Rendered 32 team crests, 32 helmets, and $($catalog.players.Count) player bust portraits."
+Write-Output "Rendered 32 team crests and $($catalog.players.Count) player bust portraits."

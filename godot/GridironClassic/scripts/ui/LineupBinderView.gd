@@ -10,6 +10,13 @@ var _swap_modal: PanelContainer
 const Ratings = preload("res://scripts/gameplay/Ratings.gd")
 var _inspect_modal: PanelContainer
 
+# What matters most at the positions that fight in the trenches.
+const KEY_STATS := {
+	"OT":["PBK","RBK","IBL","STR","AWR","AGI","ACC","SPD"],"OG":["PBK","RBK","IBL","STR","AWR","AGI","ACC","SPD"],"C":["PBK","RBK","IBL","STR","AWR","AGI","ACC","SPD"],
+	"DE":["BKS","PMV","FMV","STR","TAK","POW","ACC","SPD"],"DT":["BKS","PMV","FMV","STR","TAK","POW","ACC","SPD"],
+	"OLB":["BKS","PMV","FMV","TAK","POW","ZCV","ACC","SPD"],"MLB":["BKS","PMV","TAK","POW","PLR","ZCV","ACC","SPD"],
+	"TE":["CTH","RTE","PBK","RBK","IBL","STR","ACC","SPD"],"FB":["TRK","CTH","PBK","RBK","IBL","STR","ACC","SPD"],
+}
 var _binder_tab: String = "Players"
 var _binder_tier: String = ""
 var _binder_query: String = ""
@@ -228,12 +235,16 @@ func _open_swap_modal(slot_k: String, chosen: Dictionary = {}) -> void:
 	attributes.add_child(head)
 	var stats: Dictionary = starter["stats"]
 	var next: Dictionary = GameStore.player_by_id[chosen["templateId"]]["stats"] if not chosen.is_empty() else {}
-	var names := {"SPD":"Speed","STR":"Strength","AGI":"Agility","ACC":"Acceleration","AWR":"Awareness","CAT":"Catching","CIT":"Catch in traffic","RTE":"Routes","THP":"Throw power","THA":"Accuracy","TAK":"Tackle","HTP":"Hit power","ELU":"Elusiveness","TRK":"Trucking","ZCV":"Zone coverage","MCV":"Man coverage"}
+	var names := {"SPD":"Speed","STR":"Strength","AGI":"Agility","ACC":"Acceleration","AWR":"Awareness","CAT":"Catching","CIT":"Catch in traffic","RTE":"Routes","THP":"Throw power","THA":"Accuracy","TAK":"Tackle","HTP":"Hit power","ELU":"Elusiveness","TRK":"Trucking","ZCV":"Zone coverage","MCV":"Man coverage","PBK":"Pass block","RBK":"Run block","IBL":"Impact block","BKS":"Block shedding","PMV":"Power moves","FMV":"Finesse moves"}
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.add_theme_constant_override("v_separation",1)
+	# Only show a man the trench skills his position uses.
+	var blocks: bool = starter.position in ["OT","OG","C","TE","FB","HB","WR"]
+	var sheds: bool = starter.position in ["DE","DT","OLB","MLB","S","CB"]
 	for key in names:
 		if not stats.has(key): continue
+		if key in ["PBK","RBK","IBL"] and not blocks or key in ["BKS","PMV","FMV"] and not sheds: continue
 		var val := int(stats[key])
 		var change := int(next.get(key,val)) - val
 		var stripe := PanelContainer.new()
@@ -302,7 +313,7 @@ func _open_inspector(inst: Dictionary) -> void:
 	rv.add_child(ThemeFactory.make_label("%s   /   %s   /   %s" % [tpl.teamAbbr,tpl.programName.to_upper(),tpl.tier.to_upper()],21,ThemeFactory.TIER_COLORS[tpl.tier],true))
 	var summary := GridContainer.new()
 	summary.columns = 4
-	for k in ["SPD","ACC","AGI","STR","AWR","CTH","THP","TAK"]:
+	for k in KEY_STATS.get(tpl.position,["SPD","ACC","AGI","STR","AWR","CTH","THP","TAK"]):
 		var panel := PanelContainer.new()
 		panel.custom_minimum_size = Vector2(124,44)
 		panel.add_theme_stylebox_override("panel",ThemeFactory.make_flat(Color("#0b1018"),ThemeFactory.C_BORDER,1,0))
@@ -346,6 +357,8 @@ func _open_inspector(inst: Dictionary) -> void:
 
 # --- S09 Binder / My Items ---
 func _build_binder_ui() -> void:
+	# Every tab, search and sale redraws this page, so take the old one down first.
+	_clear()
 	var v := VBoxContainer.new()
 	v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	v.add_theme_constant_override("separation", 6)
@@ -354,11 +367,14 @@ func _build_binder_ui() -> void:
 	var bar := PanelContainer.new(); bar.add_theme_stylebox_override("panel", ThemeFactory.make_flat(ThemeFactory.C_SURFACE, ThemeFactory.C_BORDER, 1, 0))
 	var hb := HBoxContainer.new(); hb.add_theme_constant_override("separation", 8)
 	for tb in ["Players", "Collectibles"]:
-		var b := ThemeFactory.make_button(tb, "primary" if _binder_tab == tb else "metallic", 13)
+		var b := ThemeFactory.make_button(tb, "primary" if _binder_tab == tb else "metallic", 18)
+		b.custom_minimum_size = Vector2(160,50)
 		b.pressed.connect(func(): _binder_tab = tb; _build_binder_ui())
 		hb.add_child(b)
 	var search := LineEdit.new()
-	search.custom_minimum_size = Vector2(180, 32)
+	search.custom_minimum_size = Vector2(250, 50)
+	search.visible = _binder_tab == "Players"
+	search.add_theme_font_size_override("font_size",17)
 	search.placeholder_text = "Search player or team..."
 	search.text = _binder_query
 	search.add_theme_stylebox_override("normal", ThemeFactory.make_flat(ThemeFactory.C_BG, ThemeFactory.C_BORDER, 1, 2))
@@ -366,20 +382,22 @@ func _build_binder_ui() -> void:
 	search.text_submitted.connect(func(txt): _binder_query = txt; _build_binder_ui())
 	hb.add_child(search)
 	if not _selected_qs.is_empty():
-		var qsb := ThemeFactory.make_button("QUICKSELL (%d)" % _selected_qs.size(), "danger", 13)
+		var qsb := ThemeFactory.make_button("QUICKSELL (%d)" % _selected_qs.size(), "danger", 18)
 		qsb.pressed.connect(func(): GameStore.quicksell_items(_selected_qs, []); _selected_qs.clear(); _build_binder_ui())
 		hb.add_child(qsb)
 	var sp := Control.new(); sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL; hb.add_child(sp)
-	var sb := ThemeFactory.make_button("GO TO SETS", "metallic", 13)
+	var sb := ThemeFactory.make_button("GO TO SETS", "metallic", 18)
+	sb.custom_minimum_size = Vector2(150,50)
 	sb.pressed.connect(func(): route_requested.emit("SETS"))
 	hb.add_child(sb)
 	bar.add_child(hb)
 	v.add_child(bar)
 
 	var sc := ScrollContainer.new(); sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var grid := GridContainer.new(); grid.columns = 9 if _binder_tab == "Players" else 4
+	var grid := GridContainer.new(); grid.columns = 9 if _binder_tab == "Players" else 3
 	grid.add_theme_constant_override("h_separation", 10); grid.add_theme_constant_override("v_separation", 10)
-	var pad := MarginContainer.new(); pad.add_theme_constant_override("margin_left", 14); pad.add_theme_constant_override("margin_top", 12)
+	var pad := MarginContainer.new(); pad.add_theme_constant_override("margin_left", 14); pad.add_theme_constant_override("margin_right", 14); pad.add_theme_constant_override("margin_top", 12)
+	pad.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	pad.add_child(grid); sc.add_child(pad); v.add_child(sc)
 
 	if _binder_tab == "Players":
@@ -411,17 +429,29 @@ func _build_binder_ui() -> void:
 	else:
 		for col in GameStore.collectibles:
 			var qty := int(GameStore.collectibles_inv.get(col["id"], 0))
-			var p := PanelContainer.new(); p.custom_minimum_size = Vector2(260, 108)
+			var p := PanelContainer.new(); p.custom_minimum_size = Vector2(380, 196)
+			p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			p.modulate.a = 1.0 if qty>0 else .5
+			var row := HBoxContainer.new(); row.add_theme_constant_override("separation",12)
+			var art := ThemeFactory.make_collectible_card(col,Vector2(132,176))
+			art.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			row.add_child(art)
 			p.add_theme_stylebox_override("panel", ThemeFactory.make_flat(ThemeFactory.C_SURFACE_RAISED, ThemeFactory.TIER_COLORS.get(col["tier"], ThemeFactory.C_BORDER), 1, 3))
 			var cv := VBoxContainer.new()
-			cv.add_child(ThemeFactory.make_label("%s  x%d" % [col["title"].to_upper(), qty], 14, ThemeFactory.TIER_COLORS.get(col["tier"], Color.WHITE), false, true))
-			var dl := ThemeFactory.make_label(col["description"], 11, ThemeFactory.C_MUTED); dl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			cv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			var title := ThemeFactory.make_label(col["title"].to_upper(), 20, ThemeFactory.TIER_COLORS.get(col["tier"], Color.WHITE), true)
+			title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			cv.add_child(title)
+			cv.add_child(ThemeFactory.make_label("OWNED  %d" % qty, 18, Color.WHITE, true))
+			var dl := ThemeFactory.make_label(col["description"], 15, ThemeFactory.C_MUTED)
+			dl.size_flags_vertical = Control.SIZE_EXPAND_FILL; dl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			cv.add_child(dl)
 			if qty > 0 and int(col["quicksellCoins"]) > 0:
-				var qb := ThemeFactory.make_button("QS %d COINS" % int(col["quicksellCoins"]), "danger", 11)
+				var qb := ThemeFactory.make_button("SELL ONE   %d COINS" % int(col["quicksellCoins"]), "danger", 16)
+				qb.custom_minimum_size.y = 44
 				qb.pressed.connect(func(): GameStore.quicksell_items([], [col["id"]]); _build_binder_ui())
 				cv.add_child(qb)
-			p.add_child(cv); grid.add_child(p)
+			row.add_child(cv); p.add_child(row); grid.add_child(p)
 
 	_inspect_modal = PanelContainer.new(); _inspect_modal.visible = false
 	_inspect_modal.set_anchors_preset(Control.PRESET_CENTER)

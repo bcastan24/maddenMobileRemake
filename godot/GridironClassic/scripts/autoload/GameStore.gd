@@ -36,6 +36,7 @@ var collectibles_inv: Dictionary = {}
 #   [stat, goal]: a milestone. Reaching it puts the item on the bench.
 #   ["event", id], ["set", id] or ["tourney"]: something that already pays the item out.
 # Stats are "<mode>_<what>", counted by track(). "any" adds up every mode.
+const Ratings := preload("res://scripts/gameplay/Ratings.gd")
 const Playbook := preload("res://scripts/gameplay/Playbook.gd")
 const EARN := {
 	"set_trophy_silver": [["event","ev_scrimmage"],["season_td",2],["event_rush",50],["h2h_pass",60],["packs",2]],
@@ -93,6 +94,7 @@ func _load_catalog() -> void:
 		team_by_abbr[t["abbr"]] = t
 	players = parsed.get("players", [])
 	for p in players:
+		p.stats.merge(Ratings.trench(p.position,int(p.baseOvr),p.id))
 		player_by_id[p["id"]] = p
 	collectibles = parsed.get("collectibles", [])
 	for c in collectibles:

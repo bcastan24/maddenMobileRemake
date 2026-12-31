@@ -293,6 +293,8 @@ func _show_h2h_popup(holder: Control, m: Dictionary) -> void:
 	hdr.add_child(ThemeFactory.make_label("%s    ·    %s    ·    %d OVR" % [m["opponentName"],m["teamAbbr"],m["ovr"]],26,Color.WHITE,true))
 	var sp := Control.new(); sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL; hdr.add_child(sp)
 	var xb := ThemeFactory.make_button("X", "light", 16)
+	xb.custom_minimum_size = Vector2(72,64)
+	xb.add_theme_font_size_override("font_size",26)
 	xb.pressed.connect(func(): card.queue_free())
 	hdr.add_child(xb); v.add_child(hdr)
 	var mid := HBoxContainer.new()
@@ -305,13 +307,7 @@ func _show_h2h_popup(holder: Control, m: Dictionary) -> void:
 	for team in [GameStore.profile["favoriteTeam"],m["teamAbbr"]]:
 		var rival := helmets.get_child_count() > 0
 		if rival: helmets.add_child(ThemeFactory.make_label("%d - %d" % [m["userScore"],m["oppScore"]],39,Color.WHITE,true,true))
-		var helmet := TextureRect.new()
-		helmet.texture = ThemeFactory.get_tex("res://assets/teams/helmet_%s.png" % team)
-		helmet.custom_minimum_size = Vector2(148,148)
-		helmet.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		helmet.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		if rival: _face_left(helmet)
-		helmets.add_child(helmet)
+		helmets.add_child(ThemeFactory.helmet(team,rival,Vector2(160,160)))
 	duel.add_child(helmets)
 	mid.add_child(duel)
 	var rewards := VBoxContainer.new()
@@ -401,7 +397,8 @@ func _build_seasons() -> void:
 		var card := PanelContainer.new(); card.add_theme_stylebox_override("panel", ThemeFactory.make_flat(Color(0.08, 0.1, 0.13, 0.92), ThemeFactory.C_MODE_SEASON, 2, 4))
 		var cv := VBoxContainer.new(); cv.alignment = BoxContainer.ALIGNMENT_CENTER; cv.add_theme_constant_override("separation", 10)
 		cv.add_child(ThemeFactory.make_label("START 16-GAME NFL SEASON", 26, Color.WHITE, true))
-		var kb := ThemeFactory.make_button("KICKOFF SEASON 1", "success", 17)
+		var kb := ThemeFactory.make_button("KICKOFF SEASON 1", "success", 26)
+		kb.custom_minimum_size.y = 84
 		kb.pressed.connect(func(): GameStore.start_new_season(); show_screen("SEASON"))
 		cv.add_child(kb); card.add_child(cv); v.add_child(card)
 		var sp2 := Control.new(); sp2.size_flags_vertical = Control.SIZE_EXPAND_FILL; v.add_child(sp2)
@@ -409,63 +406,129 @@ func _build_seasons() -> void:
 
 	var camp: Dictionary = GameStore.season_campaign
 	var games: Array = camp.get("games", [])
-	var sc := ScrollContainer.new(); sc.custom_minimum_size = Vector2(0, 68)
-	var strip := HBoxContainer.new(); strip.add_theme_constant_override("separation", 6)
-	for g_item in games:
-		var is_cur := int(g_item["week"]) == int(camp["currentWeek"])
-		var b := ThemeFactory.make_button("W%d %s" % [int(g_item["week"]), g_item["oppAbbr"]], "success" if is_cur else "metallic", 11)
-		b.custom_minimum_size = Vector2(72, 54)
-		strip.add_child(b)
-	sc.add_child(strip); v.add_child(sc)
+	var current := clampi(int(camp["currentWeek"]),1,games.size())
+	var over: bool = camp.get("status","regular")!="regular"
+	# Zero, or a week left over from a longer season, means the one being played now.
+	var week := _season_week if _season_week in range(1,games.size()+1) else current
+	_season_week = 0
+	var go := func(to: int) -> void:
+		_season_week = to
+		show_screen("SEASON")
 
-	var cur_idx := clampi(int(camp["currentWeek"]) - 1, 0, games.size() - 1)
-	var cg: Dictionary = games[cur_idx]
+	var sc := ScrollContainer.new(); sc.custom_minimum_size = Vector2(0, 104)
+	sc.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	var strip := HBoxContainer.new(); strip.add_theme_constant_override("separation", 8)
+	for g_item in games:
+		strip.add_child(_week_button(g_item,int(g_item.week)==week,int(g_item.week)==current and not over,go))
+	sc.add_child(strip); v.add_child(sc)
+	_scroll_across(sc,strip,week-1)
+
+	var cg: Dictionary = games[week-1]
 	var stage := PanelContainer.new(); stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	stage.add_theme_stylebox_override("panel", ThemeFactory.make_flat(Color(0.02, 0.01, 0.03, 0.60), ThemeFactory.C_BORDER, 2, 4))
-	var sh := HBoxContainer.new(); sh.alignment = BoxContainer.ALIGNMENT_CENTER; sh.add_theme_constant_override("separation", 36)
+	var sh := HBoxContainer.new(); sh.alignment = BoxContainer.ALIGNMENT_CENTER; sh.add_theme_constant_override("separation", 30)
+	var h1 := ThemeFactory.helmet(camp["userTeam"],false,Vector2(330,330))
+	var h2 := ThemeFactory.helmet(cg["oppAbbr"],true,Vector2(330,330))
 
-	var h1 := TextureRect.new(); h1.texture = ThemeFactory.get_tex("res://assets/teams/helmet_%s.png" % camp["userTeam"])
-	h1.custom_minimum_size = Vector2(328, 328); h1.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; h1.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	var h2 := TextureRect.new(); h2.texture = ThemeFactory.get_tex("res://assets/teams/helmet_%s.png" % cg["oppAbbr"])
-	h2.custom_minimum_size = Vector2(328, 328); h2.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; h2.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED; _face_left(h2)
-
-	var cv2 := VBoxContainer.new(); cv2.alignment = BoxContainer.ALIGNMENT_CENTER; cv2.add_theme_constant_override("separation", 8)
-	cv2.add_child(ThemeFactory.make_label("SEASON %d · WEEK %d (%d-%d%s)" % [int(camp["seasonNumber"]), int(camp["currentWeek"]), int(camp["wins"]), int(camp["losses"]), "-%d" % int(camp["ties"]) if camp.get("ties",0)>0 else ""], 14, ThemeFactory.C_MODE_SEASON))
-	cv2.add_child(ThemeFactory.make_label("TODAY'S GAME: %s vs %s" % [camp["userTeam"], cg["oppAbbr"]], 24, Color.WHITE, true))
-	var score := ThemeFactory.make_label("%d  -  %d" % [cg["userScore"], cg["cpuScore"]], 54, Color.WHITE, true, true)
-	score.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	cv2.add_child(score)
-	var game_info := PanelContainer.new()
-	game_info.add_theme_stylebox_override("panel",ThemeFactory.make_flat(Color("#171417"),ThemeFactory.C_BORDER,1,0))
-	var details := VBoxContainer.new()
-	details.add_child(ThemeFactory.make_label("Q%d     %02d:%02d     ·     DOWN %d     ·     %d TO GO" % [cg["quarter"],int(cg["clock"]/60),int(cg["clock"])%60,cg["down"],cg["ytg"]],17,Color.WHITE))
-	details.add_child(HSeparator.new())
-	details.add_child(ThemeFactory.make_label("GAME REWARDS ON WIN",21,Color.WHITE,true))
-	details.add_child(ThemeFactory.make_label("1,500 COINS",21,ThemeFactory.C_WARNING_TEXT,true))
-	details.add_child(ThemeFactory.make_label("120 XP",21,ThemeFactory.C_SUCCESS_TEXT,true))
-	game_info.add_child(details)
-	cv2.add_child(game_info)
-	var btn_box := HBoxContainer.new(); btn_box.add_theme_constant_override("separation", 12); btn_box.alignment = BoxContainer.ALIGNMENT_CENTER
-	var pb := ThemeFactory.make_button("RESUME" if cg["status"] == "in_progress" else "PLAY OFFENSE · 1 STAM", "success", 16)
-	pb.pressed.connect(func():
-		if cg["status"] == "in_progress" or GameStore.spend_stamina(1):
-			launch_gameplay.emit({"kind": "season", "game": cg, "startDefense": false})
-	)
-	var db := ThemeFactory.make_button("PLAY DEFENSE · FREE", "primary", 16)
-	db.pressed.connect(func():
-		launch_gameplay.emit({"kind": "season", "game": cg, "startDefense": true})
-	)
-	btn_box.add_child(pb); btn_box.add_child(db)
-	db.visible = cg["status"]!="in_progress" # A game under way resumes with whoever has the ball.
-	cv2.add_child(btn_box)
-	if cg["status"] == "pending":
-		var kickoff := ThemeFactory.make_button("RETURN OPENING KICK   ·   1 STAM","metallic",16,ThemeFactory.C_ACCENT_TEXT)
-		kickoff.pressed.connect(func():
-			if GameStore.spend_stamina(1):
-				launch_gameplay.emit({"kind":"season","game":cg,"kickReturn":true}))
-		cv2.add_child(kickoff)
+	var final: bool = cg["status"]=="final"
+	var ahead: bool = week>current
+	var cv2 := VBoxContainer.new(); cv2.alignment = BoxContainer.ALIGNMENT_CENTER; cv2.add_theme_constant_override("separation", 10)
+	cv2.custom_minimum_size.x = 430
+	var centered := func(text: String, px: int, tint: Color, digits := false) -> void:
+		var l := ThemeFactory.make_label(text,px,tint,true,digits)
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		cv2.add_child(l)
+	var record := "%d-%d%s" % [int(camp["wins"]),int(camp["losses"]),"-%d" % int(camp["ties"]) if camp.get("ties",0)>0 else ""]
+	centered.call("SEASON %d   /   RECORD %s" % [int(camp["seasonNumber"]),record],18,ThemeFactory.C_MODE_SEASON)
+	var teams := "%s vs %s" % [camp["userTeam"],cg["oppAbbr"]]
+	centered.call("WEEK %d   /   %s" % [week,teams],28,Color.WHITE)
+	if ahead: centered.call("NOT PLAYED YET",30,ThemeFactory.C_MUTED)
+	else: centered.call("%d  -  %d" % [cg["userScore"],cg["cpuScore"]],58,Color.WHITE,true)
+	if final:
+		var margin := int(cg["userScore"])-int(cg["cpuScore"])
+		var result := "FINAL%s   /   %s" % [" (OT)" if int(cg.get("quarter",4))>4 else "","WIN" if margin>0 else ("LOSS" if margin<0 else "TIE")]
+		centered.call(result,30,_result_color(cg))
+	elif not ahead:
+		var game_info := PanelContainer.new()
+		game_info.add_theme_stylebox_override("panel",ThemeFactory.make_flat(Color("#171417"),ThemeFactory.C_BORDER,1,0))
+		var details := VBoxContainer.new()
+		details.add_child(ThemeFactory.make_label("%s     %02d:%02d     ·     DOWN %d     ·     %d TO GO" % ["OT" if int(cg["quarter"])>4 else "Q%d" % cg["quarter"],int(cg["clock"]/60),int(cg["clock"])%60,cg["down"],cg["ytg"]],18,Color.WHITE))
+		details.add_child(HSeparator.new())
+		details.add_child(ThemeFactory.make_label("WIN AND EARN",21,Color.WHITE,true))
+		details.add_child(ThemeFactory.make_label("1,500 COINS   +   120 XP",21,ThemeFactory.C_WARNING_TEXT,true))
+		game_info.add_child(details)
+		cv2.add_child(game_info)
+	var big := func(text: String, look: String, action: Callable) -> void:
+		var b := ThemeFactory.make_button(text,look,20)
+		b.custom_minimum_size.y = 60
+		b.pressed.connect(action)
+		cv2.add_child(b)
+	if over:
+		centered.call("SEASON COMPLETE" if camp["status"]=="completed" else "SEASON OVER   /   8 WINS NEEDED",22,ThemeFactory.C_WARNING_TEXT)
+		big.call("START SEASON %d" % (int(camp["seasonNumber"])+1),"success",func(): GameStore.start_new_season(); show_screen("SEASON"))
+	elif week!=current:
+		big.call("BACK TO CURRENT WEEK","primary",func(): show_screen("SEASON"))
+	elif cg["status"]=="in_progress":
+		big.call("RESUME GAME","success",func(): launch_gameplay.emit({"kind":"season","game":cg,"startDefense":false}))
+	else:
+		big.call("PLAY OFFENSE   ·   1 STAMINA","success",func():
+			if GameStore.spend_stamina(1): launch_gameplay.emit({"kind":"season","game":cg,"startDefense":false}))
+		big.call("PLAY DEFENSE   ·   FREE","primary",func(): launch_gameplay.emit({"kind":"season","game":cg,"startDefense":true}))
+		big.call("RETURN OPENING KICK   ·   1 STAMINA","metallic",func():
+			if GameStore.spend_stamina(1): launch_gameplay.emit({"kind":"season","game":cg,"kickReturn":true}))
 	sh.add_child(h1); sh.add_child(cv2); sh.add_child(h2)
 	stage.add_child(sh); v.add_child(stage)
+
+var _season_week := 0
+
+func _result_color(game: Dictionary) -> Color:
+	var margin := int(game["userScore"])-int(game["cpuScore"])
+	return ThemeFactory.C_SUCCESS_TEXT if margin>0 else (ThemeFactory.C_DANGER_TEXT if margin<0 else ThemeFactory.C_WARNING_TEXT)
+
+# One week in the strip: number, opponent, and how it went. The week being played now has a
+# yellow flag on it whichever week is being looked at.
+func _week_button(game: Dictionary, picked: bool, now: bool, go: Callable) -> Button:
+	var b := Button.new()
+	b.name = "Week%d" % int(game.week)
+	b.custom_minimum_size = Vector2(116,92)
+	var face := Color("#1d5c34") if now else (Color("#2b2f38") if picked else Color("#15161b"))
+	for state in ["normal","hover","pressed"]:
+		b.add_theme_stylebox_override(state,ThemeFactory.make_flat(face,Color.WHITE if picked else Color("#4a4d57"),3 if picked else 1,3))
+	b.pressed.connect(func(): go.call(int(game.week)))
+	var v := VBoxContainer.new()
+	v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_theme_constant_override("separation",0)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(v)
+	var outcome := "UPCOMING"
+	var tint := ThemeFactory.C_MUTED
+	if game.status=="final":
+		var margin := int(game.userScore)-int(game.cpuScore)
+		outcome = "%s %d-%d" % ["W" if margin>0 else ("L" if margin<0 else "T"),game.userScore,game.cpuScore]
+		tint = _result_color(game)
+	elif now:
+		outcome = "THIS WEEK"
+		tint = Color("#ffd84a")
+	for line in [["WEEK %d" % int(game.week),16,Color("#c9cbd2")],[game.oppAbbr,24,Color.WHITE],[outcome,16,tint]]:
+		var l := ThemeFactory.make_label(line[0],line[1],line[2],true)
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		v.add_child(l)
+	if now:
+		var flag := ColorRect.new()
+		flag.color = Color("#ffd84a")
+		flag.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+		flag.offset_bottom = 7
+		flag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(flag)
+	return b
+
+func _scroll_across(sc: ScrollContainer, strip: Control, index: int) -> void:
+	for wait in 2: await get_tree().process_frame
+	if not is_instance_valid(sc): return
+	var tile: Control = strip.get_child(index)
+	sc.scroll_horizontal = int(tile.position.x+tile.size.x*.5-sc.size.x*.5)
 
 # --- S19 / S20 LEAGUES ---
 func _build_leagues() -> void:
@@ -594,25 +657,6 @@ func _build_settings() -> void:
 	var sfx_s := HSlider.new(); sfx_s.min_value = 0.0; sfx_s.max_value = 1.0; sfx_s.step = 0.05; sfx_s.value = AudioFX.sfx_volume; sfx_s.custom_minimum_size = Vector2(260, 24)
 	sfx_s.value_changed.connect(func(val): AudioFX.sfx_volume = val; GameStore.profile["prefs"]["sfxVolume"] = val; GameStore.save_game())
 	v.add_child(ThemeFactory.make_label("SFX & WHISTLE VOLUME", 13, ThemeFactory.C_MUTED)); v.add_child(sfx_s)
-
-# The generated helmet art has the abbreviation centered at x=105 of 256.
-# Reverse the shell but keep that central decal readable.
-func _face_left(helmet: TextureRect) -> void:
-	helmet.flip_h = true
-	var mat := ShaderMaterial.new()
-	mat.shader = Shader.new()
-	mat.shader.code = """
-		shader_type canvas_item;
-		void fragment() {
-			vec2 uv = UV;
-			vec2 dist = abs(uv * 256.0 - vec2(105.0, 106.0));
-			float decal = (1.0 - smoothstep(42.0, 53.0, dist.x)) *
-				(1.0 - smoothstep(21.0, 31.0, dist.y));
-			vec2 reversed = vec2(210.0 / 256.0 - uv.x, uv.y);
-			COLOR = mix(texture(TEXTURE, uv), texture(TEXTURE, reversed), decal);
-		}
-	"""
-	helmet.material = mat
 
 func _add_members(container: VBoxContainer, league: Dictionary) -> void:
 	for member in league["members"]:
