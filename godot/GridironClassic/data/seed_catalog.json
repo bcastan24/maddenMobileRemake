@@ -6615,6 +6615,8 @@
     {"id": "play_fake_fg", "formation": "Field Goal", "name": "Fake FG Pass", "category": "Special Teams", "shortTag": "ST", "isSuggested": false, "primaryTarget": "TE", "routes": {"TE": [[0, 6], [6, 12]], "WR1": [[0, 12]]}},
     {"id": "play_punt", "formation": "Punt", "name": "Punt", "category": "Special Teams", "shortTag": "ST", "isSuggested": false, "primaryTarget": "P", "routes": {}},
     {"id": "play_fake_punt", "formation": "Punt", "name": "Fake Punt Run", "category": "Special Teams", "shortTag": "ST", "isSuggested": false, "primaryTarget": "HB", "routes": {"HB": [[4, 2], [8, 12]]}},
+    {"id": "play_spike", "formation": "Clock Control", "name": "Spike Ball", "category": "Special Teams", "shortTag": "ST", "isSuggested": false, "primaryTarget": "QB", "routes": {}},
+    {"id": "play_kneel", "formation": "Clock Control", "name": "QB Kneel", "category": "Special Teams", "shortTag": "ST", "isSuggested": false, "primaryTarget": "QB", "routes": {}},
     {"id": "def_nickel_man", "formation": "Nickel 2-4-5", "name": "Cover 2 Man", "category": "Defense", "callType": "Man", "shortTag": "DEF", "isSuggested": true, "primaryTarget": "LB2", "defRole": "LB2", "shell": "man", "rush": [], "routes": {}},
     {"id": "def_dime_man", "formation": "Dime Flat", "name": "Man 2 Deep", "category": "Defense", "callType": "Man", "shortTag": "DEF", "isSuggested": false, "primaryTarget": "S1", "defRole": "S1", "shell": "man", "rush": [], "routes": {}},
     {"id": "def_43_c1_robber", "formation": "4-3 Over", "name": "Cover 1 Robber", "category": "Defense", "callType": "Man", "shortTag": "DEF", "isSuggested": true, "primaryTarget": "S2", "defRole": "S2", "shell": "robber", "rush": [], "routes": {}},

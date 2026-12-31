@@ -21,11 +21,15 @@ func _ready() -> void:
 	# A part that stops on a script error never counts itself, so it cannot pass quietly.
 	var wanted := 0
 	for section in {"offense":_offense,"defense":_defense,"line":_line}:
-		if part in ["offense","defense","line"] and part!=section: continue
+		if part.get_slice(":",0) in ["offense","defense","line"] and part.get_slice(":",0)!=section: continue
 		wanted += 1
 		await {"offense":_offense,"defense":_defense,"line":_line}[section].call()
 	print("PLAYBOOK %s" % ("OK" if failures==0 and parts_done==wanted else "FAILED: %d" % failures))
 	get_tree().quit(0 if failures==0 and parts_done==wanted else 1)
+
+# "offense:Run" or "defense:Zone" narrows a part to one category.
+func _only() -> String:
+	return OS.get_cmdline_user_args()[-1].get_slice(":",1) if ":" in OS.get_cmdline_user_args()[-1] else ""
 
 func _game(play: Dictionary, flipped := false) -> Node3D:
 	var g: Node3D = load("res://scenes/Gameplay3D.tscn").instantiate()
@@ -58,6 +62,7 @@ func _offense() -> void:
 	for play in GameStore.plays: ids[play.id] = true
 	check(ids.size()==GameStore.plays.size(),"every play has its own id")
 	for category in ["Run","Short Pass","Long Pass","Play Action"]:
+		if _only()!="" and _only()!=category: continue
 		var book := GameStore.plays.filter(func(p): return p.category==category)
 		check(book.size()>=20,"%d %s plays" % [book.size(),category])
 		var bad := []
@@ -87,6 +92,7 @@ func _offense() -> void:
 
 func _defense() -> void:
 	for kind in ["Man","Zone","Blitz","Run Stop"]:
+		if _only()!="" and _only()!=kind: continue
 		var book := GameStore.plays.filter(func(p): return p.get("callType","")==kind)
 		check(book.size()>=20,"%d %s calls" % [book.size(),kind])
 		var crowded := []

@@ -158,7 +158,11 @@ def build(old):
         for pid, name, form, first, routes, star in book:
             plays.append(dict(id=pid, formation=form, name=name, category=cat, shortTag="PASS", isSuggested=bool(star),
                               primaryTarget=first, routes=routes))
-    plays += [p for p in old if p["category"] == "Special Teams"]
+    clock = {"play_spike", "play_kneel"}
+    plays += [p for p in old if p["category"] == "Special Teams" and p["id"] not in clock]
+    for pid, name in (("play_spike", "Spike Ball"), ("play_kneel", "QB Kneel")):
+        plays.append(dict(id=pid, formation="Clock Control", name=name, category="Special Teams", shortTag="ST",
+                          isSuggested=False, primaryTarget="QB", routes={}))
     for kind, book in (("Man", MAN), ("Zone", ZONE), ("Blitz", BLITZ), ("Run Stop", STOP)):
         for pid, name, form, shell, rush, me, star, *more in book:
             plays.append(dict(id=pid, formation=form, name=name, category="Defense", callType=kind,

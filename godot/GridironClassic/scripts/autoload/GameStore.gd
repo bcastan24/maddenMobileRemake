@@ -921,7 +921,7 @@ func start_new_season() -> void:
 	var games := []
 	for w in range(1, 17):
 		var opp = opps[(w - 1) % opps.size()]
-		games.append({"id": "sn_%d_%d" % [next_num, w], "week": w, "label": "Week %d" % w, "oppAbbr": opp["abbr"], "userScore": 0, "cpuScore": 0, "quarter": 1, "clock": 90, "yardline": 25, "down": 1, "ytg": 10, "status": "pending"})
+		games.append({"id": "sn_%d_%d" % [next_num, w], "week": w, "label": "Week %d" % w, "oppAbbr": opp["abbr"], "userScore": 0, "cpuScore": 0, "quarter": 1, "clock": 180, "yardline": 25, "down": 1, "ytg": 10, "status": "pending"})
 	season_campaign = {"seasonNumber": next_num, "userTeam": profile["favoriteTeam"], "currentWeek": 1, "wins": 0, "losses": 0, "status": "regular", "games": games}
 	save_game()
 	state_changed.emit()
@@ -943,7 +943,10 @@ func complete_season_game(g_data: Dictionary, pass_yds: int, rush_yds: int) -> v
 		if games[i]["id"] == g_data["id"]:
 			g_data["status"] = "final"
 			games[i] = g_data
-			if int(g_data["userScore"]) >= int(g_data["cpuScore"]):
+			if int(g_data["userScore"]) == int(g_data["cpuScore"]):
+				season_campaign["ties"] = int(season_campaign.get("ties",0)) + 1
+				award_rewards(900, 0, 80)
+			elif int(g_data["userScore"]) > int(g_data["cpuScore"]):
 				season_campaign["wins"] = int(season_campaign["wins"]) + 1
 				track("season","win",1)
 				award_rewards(1500, 0, 120)

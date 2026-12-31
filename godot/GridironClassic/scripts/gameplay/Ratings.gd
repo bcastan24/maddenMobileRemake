@@ -50,11 +50,15 @@ static func steer(p: Dictionary, desired: Vector2, delta: float, route := false)
 		p.plant = false
 	return v.normalized().rotated(clampf(turn,-rate,rate))*move_toward(v.length(),desired.length(),accel*delta)
 
+# How much further away a man effectively is when he goes for a ball in the air.
+static func reach(defender: Dictionary) -> float:
+	return 1.7 if str(defender.get("role","")).begins_with("DL") else 1.0
+
 static func catch_result(wr: Dictionary, defender: Dictionary, ball: Dictionary, roll: float) -> String:
 	var at := Vector2(ball.tx,ball.ty)
 	var reach := 1.15+(float(wr.get("height",1.8))-1.8)*.5+skill(wr,"JMP")*.35
 	if at.distance_to(Vector2(wr.x,wr.y)) > reach: return "out"
-	var offset := Vector2(defender.x-wr.x,defender.y-wr.y)
+	var offset := Vector2(defender.x-wr.x,defender.y-wr.y)*reach(defender)
 	if offset.length() > 2.2:
 		return "catch" if roll < .76+.23*skill(wr,"CTH") else "drop"
 	var offense := .55*skill(wr,"CIT")+.25*skill(wr,"CTH")+.20*skill(wr,"SPC")

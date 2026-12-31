@@ -71,6 +71,15 @@ var _aim_dragging := false
 var _playover_panel: PanelContainer
 var _playover_title: Label
 var _playover_sub: Label
+var _playover_next: Button
+var _playover_two: Button
+var _timeout_button: Button
+var _presnap_timeout: Button
+var _usr_pips: HBoxContainer
+var _cpu_pips: HBoxContainer
+var _dive_button: Button
+var _shed_button: Button
+var _shed_meter: _ShedMeter
 
 var _pause_modal: PanelContainer
 var _rewards_modal: PanelContainer
@@ -84,6 +93,11 @@ func bind_match(field_node: Node3D, match_ctx: Dictionary) -> void:
 	sim.projected_receivers_updated.connect(_on_receivers_projected)
 	if sim.has_signal("player_names_projected"):
 		sim.player_names_projected.connect(_on_player_names_projected)
+
+func _situation() -> String:
+	if sim.conversion!="": return {"choice":"CONVERSION","kick":"EXTRA POINT","two":"TWO-POINT TRY"}[sim.conversion]
+	var goal: bool = sim.ball_yardline+sim.ytg>=100
+	return "%s & %s · %d YD" % [_ord(sim.down),"GOAL" if goal else str(sim.ytg),sim.ball_yardline]
 
 func set_playcall_mode(mode_name: String, sub_category: String = "") -> void:
 	_play_tab = mode_name
@@ -121,8 +135,16 @@ func _process(_delta: float) -> void:
 		_cpu_crest.texture = ThemeFactory.get_tex("res://assets/teams/" + str(sim.cpu_team.get("id", "dal")) + ".png")
 	_qtr_lbl.text = _ord(sim.quarter) + (" · DEF" if sim.is_defense_turn else "")
 	_clock_lbl.text = "%02d:%02d" % [int(sim.clock_sec / 60), sim.clock_sec % 60]
-	_dn_lbl.text = "%s & %d · %d YD" % [_ord(sim.down), sim.ytg, sim.ball_yardline]
-	_playclock_lbl.text = ":%02d" % ceili(sim._call_time if sim.phase=="playbook" else sim.play_clock) if sim.phase in ["playbook","preSnap"] else "--"
+	_dn_lbl.text = _situation()
+	_playclock_lbl.text = ":%02d" % ceili(sim.play_clock) if sim.phase in ["playbook","huddleBreak","preSnap"] or sim.phase=="playOver" and sim.clock_running else "--"
+	for side in 2:
+		var pips: Array = (_cpu_pips if side else _usr_pips).get_children()
+		for i in pips.size(): pips[i].modulate.a = 1.0 if i<sim.timeouts[side] else .18
+	var may_stop: bool = sim.can_call_timeout()
+	_timeout_button.visible = may_stop
+	_timeout_button.text = "TIMEOUT (%d)" % sim.timeouts[0]
+	_presnap_timeout.visible = may_stop and sim.phase=="preSnap"
+	_refresh_shed()
 	if _down_marker.visible: _down_marker.queue_redraw()
 	if sim.mode_kind == "liveEvent":
 		_drill_lbl.visible = true
@@ -229,7 +251,8 @@ func _build_hud() -> void:
 	_usr_abbr_lbl = ThemeFactory.make_label("USR", 15, Color.WHITE, true, true)
 	_usr_score_lbl = ThemeFactory.make_label("0", 26, Color.WHITE, true, true)
 	top.add_child(_usr_abbr_lbl); top.add_child(_usr_score_lbl)
-	top.add_child(_make_timeout_pips())
+	_usr_pips = _make_timeout_pips()
+	top.add_child(_usr_pips)
 
 	top.add_child(ThemeFactory.make_label("|", 14, ThemeFactory.C_BORDER))
 
@@ -241,7 +264,8 @@ func _build_hud() -> void:
 	_cpu_abbr_lbl = ThemeFactory.make_label("CPU", 15, Color.WHITE, true, true)
 	_cpu_score_lbl = ThemeFactory.make_label("0", 26, Color.WHITE, true, true)
 	top.add_child(_cpu_abbr_lbl); top.add_child(_cpu_score_lbl)
-	top.add_child(_make_timeout_pips())
+	_cpu_pips = _make_timeout_pips()
+	top.add_child(_cpu_pips)
 
 	var spacer := Control.new(); spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL; spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top.add_child(spacer)
@@ -268,7 +292,7 @@ func _build_hud() -> void:
 
 	var pause_b := ThemeFactory.make_button("||", "light", 14)
 	pause_b.custom_minimum_size = Vector2(38, 30)
-	pause_b.pressed.connect(func(): _pause_modal.visible = true)
+	pause_b.pressed.connect(func(): _pause_modal.visible = true; sim.paused = true)
 	top.add_child(pause_b)
 
 	# Action Popup Banner (TOUCHDOWN! / SACKED! / CATCH!)
@@ -350,6 +374,15 @@ func _build_hud() -> void:
 	flip.offset_bottom = -sb-75
 	flip.pressed.connect(func(): sim.flip_play())
 	_presnap_bar.add_child(flip)
+	_presnap_timeout = ThemeFactory.make_button("TIMEOUT","metallic",15)
+	_presnap_timeout.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	_presnap_timeout.offset_left = -sr-460
+	_presnap_timeout.offset_right = -sr-322
+	_presnap_timeout.offset_top = -sb-60
+	_presnap_timeout.offset_bottom = -sb-8
+	_presnap_timeout.visible = false
+	_on_touch(_presnap_timeout,func(): sim.call_timeout())
+	_presnap_bar.add_child(_presnap_timeout)
 	_skill_report = PanelContainer.new()
 	_skill_report.position = Vector2(safe["left"]+20,106)
 	_skill_report.custom_minimum_size = Vector2(315,112)
@@ -418,6 +451,18 @@ func _build_hud() -> void:
 	_on_touch(switch,func(): sim.switch_defender())
 	var dive := _round_action(_def_bar,"DIVE HIT",sr+150,sb,138)
 	_on_touch(dive,func(): sim.defense_action("DIVE"))
+	_dive_button = dive
+	# Takes the place of DIVE HIT while a blocker has hold of him.
+	_shed_button = _round_action(_def_bar,"SKILL MOVE",sr+150,sb,138)
+	_shed_button.visible = false
+	_on_touch(_shed_button,func(): sim.shed_block())
+	_shed_meter = _ShedMeter.new()
+	_shed_meter.field = sim
+	_shed_meter.size = Vector2(230,92)
+	_shed_meter.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_shed_meter.visible = false
+	add_child(_shed_meter)
+	sim.shed_graded.connect(func(timing,won): _shed_meter.grade(timing,won))
 	var swat := _round_action(_def_bar,"SWAT",sr+30,sb,96)
 	_on_touch(swat,func(): sim.defense_action("SWAT"))
 
@@ -763,7 +808,7 @@ func _build_kicking_overlay() -> void:
 func _build_playover_modal() -> void:
 	_playover_panel = PanelContainer.new()
 	_playover_panel.set_anchors_preset(Control.PRESET_CENTER)
-	_playover_panel.offset_left = -200; _playover_panel.offset_right = 200; _playover_panel.offset_top = -70; _playover_panel.offset_bottom = 70
+	_playover_panel.offset_left = -290; _playover_panel.offset_right = 290; _playover_panel.offset_top = -70; _playover_panel.offset_bottom = 70
 	_playover_panel.add_theme_stylebox_override("panel", ThemeFactory.make_9patch("res://assets/ui/chrome_modal_light.png", 10))
 	var v := VBoxContainer.new()
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -774,7 +819,18 @@ func _build_playover_modal() -> void:
 	_playover_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var nb := ThemeFactory.make_button("NEXT PLAY", "success", 15)
 	nb.pressed.connect(func(): sim.next_play())
-	v.add_child(_playover_title); v.add_child(_playover_sub); v.add_child(nb)
+	_playover_next = nb
+	_playover_two = ThemeFactory.make_button("GO FOR TWO","primary",15)
+	_playover_two.pressed.connect(func(): sim.choose_conversion("two"))
+	_timeout_button = ThemeFactory.make_button("TIMEOUT","metallic",15)
+	_timeout_button.pressed.connect(func(): sim.call_timeout())
+	var choices := HBoxContainer.new()
+	choices.alignment = BoxContainer.ALIGNMENT_CENTER
+	choices.add_theme_constant_override("separation",12)
+	for b in [nb,_playover_two,_timeout_button]:
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		choices.add_child(b)
+	v.add_child(_playover_title); v.add_child(_playover_sub); v.add_child(choices)
 	_playover_panel.add_child(v)
 	add_child(_playover_panel)
 
@@ -790,7 +846,7 @@ func _build_pause_modal() -> void:
 	h.add_child(ThemeFactory.make_label("GAME PAUSED", 20, Color.WHITE, true))
 	var sp := Control.new(); sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL; h.add_child(sp)
 	var res := ThemeFactory.make_button("RESUME", "success", 14)
-	res.pressed.connect(func(): _pause_modal.visible = false)
+	res.pressed.connect(func(): _pause_modal.visible = false; sim.paused = false)
 	h.add_child(res)
 	v.add_child(h)
 	var sc := ScrollContainer.new(); sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -800,8 +856,7 @@ func _build_pause_modal() -> void:
 		var sv := ThemeFactory.make_button("SAVE & EXIT SEASON GAME", "primary", 14)
 		sv.pressed.connect(func():
 			var sg: Dictionary = context["game"].duplicate(true)
-			sg["userScore"] = sim.user_score; sg["cpuScore"] = sim.cpu_score; sg["quarter"] = sim.quarter
-			sg["clock"] = sim.clock_sec; sg["yardline"] = sim.ball_yardline; sg["down"] = sim.down; sg["ytg"] = sim.ytg
+			sg.merge(sim.snapshot(),true)
 			GameStore.save_season_progress(sg)
 			exit_requested.emit()
 		)
@@ -824,6 +879,23 @@ func _refresh_qb_controls() -> void:
 	for state in ["normal","hover","pressed"]: _scramble_button.add_theme_stylebox_override(state,lit)
 	if sim.scrambling:
 		for role in _rec_buttons: _rec_buttons[role].btn.visible = false
+
+# The meter floats over the defender for as long as he is blocked, and long enough after a
+# press for the grade to be read.
+func _refresh_shed() -> void:
+	var held: bool = sim.locked_up()
+	_dive_button.visible = not held
+	_shed_button.visible = held
+	_shed_meter.held = held
+	_shed_meter.visible = held or _shed_meter.reading()
+	if not _shed_meter.visible: return
+	var me: Dictionary = sim._my_defender()
+	var above: Vector3 = sim._world_pos(me.x,me.y,2.7)
+	if sim._cam.is_position_behind(above): return
+	var at: Vector2 = sim._cam.unproject_position(above)-Vector2(115,92)
+	var vs := get_viewport_rect().size
+	_shed_meter.position = Vector2(clampf(at.x,20,vs.x-250),clampf(at.y,80,vs.y-240))
+	_shed_meter.queue_redraw()
 
 func _on_phase_changed(p: String) -> void:
 	var on_def: bool = (sim != null and sim.is_defense_turn)
@@ -855,7 +927,9 @@ func _on_phase_changed(p: String) -> void:
 	_playover_panel.visible = (p == "playOver")
 	if p == "playOver":
 		_playover_title.text = sim.play_over_msg.to_upper()
-		_playover_sub.text = "Try %d of %d" % [sim.drill_attempt,sim.drill_max] if sim.one_on_one() else "%s & %d · %d YD" % [_ord(sim.down), sim.ytg, sim.ball_yardline]
+		_playover_sub.text = "Try %d of %d" % [sim.drill_attempt,sim.drill_max] if sim.one_on_one() else (sim.play_over_sub if sim.play_over_sub!="" else _situation())
+		_playover_next.text = "KICK EXTRA POINT" if sim.conversion=="choice" else "NEXT PLAY"
+		_playover_two.visible = sim.conversion=="choice"
 	if on_def or p not in ["liveQB", "preSnap"]:
 		for k in _rec_buttons.keys():
 			_rec_buttons[k]["btn"].visible = false
@@ -930,7 +1004,8 @@ func _on_game_ended(won: bool) -> void:
 	var hdr := HBoxContainer.new()
 	hdr.add_child(ThemeFactory.make_label("MY GAME REWARDS", 34, ThemeFactory.C_ON_MODAL, true))
 	var sp := Control.new(); sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL; hdr.add_child(sp)
-	var wl := ThemeFactory.make_label("WIN" if won else "LOSS", 16, Color.WHITE, true)
+	var tied: bool = sim.mode_kind=="season" and sim.user_score==sim.cpu_score
+	var wl := ThemeFactory.make_label("TIE" if tied else "WIN" if won else "LOSS", 16, Color.WHITE, true)
 	var wlp := PanelContainer.new()
 	wlp.add_theme_stylebox_override("panel", ThemeFactory.make_flat(ThemeFactory.C_SUCCESS if won else ThemeFactory.C_DANGER, Color.WHITE, 1, 2))
 	wlp.add_child(wl)
@@ -1158,6 +1233,42 @@ class _ActionIcon extends Control:
 			for coords in [[-10,0,12,0,2,25],[-10,0,-26,14,-43,22],[4,-24,-18,-29,-31,-14],[6,-21,17,-8,34,-19]]:
 				draw_polyline(PackedVector2Array([Vector2(coords[0],coords[1]),Vector2(coords[2],coords[3]),Vector2(coords[4],coords[5])]),ink,9,true)
 		draw_string(ThemeFactory.font_display,Vector2(-60,46),caption,HORIZONTAL_ALIGNMENT_CENTER,120,19,ink)
+
+class _ShedMeter extends Control:
+	const COLORS := {"GREAT":"#58d35a","EARLY":"#f2c230","LATE":"#f2c230","WAY TOO EARLY":"#f0503c","WAY TOO LATE":"#f0503c"}
+	var field: Node3D
+	var held := false
+	var _timing := ""
+	var _won := false
+	var _until := 0
+	func grade(timing: String, won: bool) -> void:
+		_timing = timing
+		_won = won
+		_until = Time.get_ticks_msec()+950
+		queue_redraw()
+	func reading() -> bool:
+		return Time.get_ticks_msec()<_until
+	func _draw() -> void:
+		var bar := Rect2(8,58,size.x-16,18)
+		if held:
+			var at := func(t: float) -> float: return bar.position.x+bar.size.x*clampf(t,0,1)
+			var peak: float = field.SHED_PEAK
+			var ok: float = field.SHED_OK
+			var great: float = field.shed_window()
+			draw_rect(bar.grow(4),Color("#0b0c10e6"))
+			draw_rect(bar,Color("#7d231c"))
+			draw_rect(Rect2(at.call(peak-ok),bar.position.y,bar.size.x*ok*2,bar.size.y),Color("#d9a520"))
+			draw_rect(Rect2(at.call(peak-great),bar.position.y,bar.size.x*great*2,bar.size.y),Color("#3fbf4a"))
+			var x: float = at.call(field.shed_meter())
+			draw_rect(Rect2(x-3,bar.position.y-7,6,bar.size.y+14),Color.WHITE)
+		if reading():
+			var font: Font = ThemeFactory.font_display
+			var text := _timing+("!" if _timing=="GREAT" else "")
+			var under := "BLOCK SHED" if _won else "STILL BLOCKED"
+			for pass_ in 2:
+				var nudge := Vector2(2,2)*(1-pass_)
+				draw_string(font,Vector2(0,28)+nudge,text,HORIZONTAL_ALIGNMENT_CENTER,size.x,30,Color(COLORS[_timing]) if pass_ else Color.BLACK)
+				draw_string(font,Vector2(0,47)+nudge,under,HORIZONTAL_ALIGNMENT_CENTER,size.x,16,Color.WHITE if pass_ else Color.BLACK)
 
 class _DownMarker extends Control:
 	var field: Node3D

@@ -276,15 +276,15 @@ func _capture_visual_shots() -> void:
 	await get_tree().process_frame
 	_launch_3d_match({"kind": "liveEvent", "event": {"challengeType": "rushingDrill"}})
 	await get_tree().process_frame
-	var run_plays := GameStore.plays.filter(func(p): return p.get("shortTag", "") == "RUN")
+	var run_plays := GameStore.plays.filter(func(p): return p.id == "play_hb_dive_wk")
 	if not run_plays.is_empty():
 		_active_gameplay.select_play(run_plays[0], true)
-		await get_tree().create_timer(.86).timeout
+		while _active_gameplay.phase == "huddleBreak": await get_tree().process_frame
 		_active_gameplay.snap_ball()
 		await get_tree().create_timer(0.28).timeout
 		get_viewport().get_texture().get_image().save_png(out_dir + "/09_3d_handoff.png")
 
-		await get_tree().create_timer(0.32).timeout
+		while _active_gameplay.phase == "liveHandoff": await get_tree().process_frame
 		assert(_active_gameplay.phase == "liveRunner")
 		var runner: Dictionary = _active_gameplay._find_ball_carrier()
 		assert(runner["role"] == "HB")
@@ -357,7 +357,7 @@ func _capture_visual_shots() -> void:
 	await get_tree().create_timer(.9).timeout
 	assert(_active_gameplay.phase == "returnFlight")
 	await _review_frame("40_return")
-	await get_tree().create_timer(2.1).timeout
+	while _active_gameplay.phase == "returnFlight": await get_tree().process_frame
 	assert(_active_gameplay.phase == "liveRunner" and _active_gameplay._find_ball_carrier()["role"] == "HB")
 	print("Verified defensive assignment and kickoff reception")
 	var kr: Dictionary = _active_gameplay._find_ball_carrier()
@@ -380,7 +380,7 @@ func _capture_visual_shots() -> void:
 	assert(_active_gameplay.phase == "touchdown" and kr_anim.current_animation == "Salute")
 	await _review_frame("46_score")
 	await get_tree().create_timer(1.58).timeout
-	assert(_active_gameplay.user_score == before_score+7 and _active_gameplay.phase != "touchdown")
+	assert(_active_gameplay.user_score == before_score+6 and _active_gameplay.phase != "touchdown")
 	print("Verified spin, truck, touchdown animation and single score")
 	_active_gameplay.queue_free()
 	await get_tree().process_frame
@@ -394,8 +394,8 @@ func _capture_visual_shots() -> void:
 	await _review_frame("22_kick")
 	_active_gameplay.kick_aim_deg = 24.0
 	_active_gameplay.perform_swipe_kick(1.0)
-	await get_tree().create_timer(1.76).timeout
-	assert(_active_gameplay.user_score == 0 and _active_gameplay.phase == "playbook")
+	while _active_gameplay.phase == "kickFlight": await get_tree().process_frame
+	assert(_active_gameplay.user_score == 0 and _active_gameplay.phase == "preSnap")
 	print("Verified wide kick and retry")
 	_active_gameplay.select_play({"id":"play_fg", "category":"Special Teams", "name":"Field Goal"})
 	_active_gameplay.snap_ball()
@@ -403,7 +403,7 @@ func _capture_visual_shots() -> void:
 	await get_tree().create_timer(.75).timeout
 	assert(_active_gameplay.phase == "kickFlight" and _active_gameplay.ball_state["z"] > 3.1)
 	get_viewport().get_texture().get_image().save_png(out_dir + "/26_flight.png")
-	await get_tree().create_timer(1.05).timeout
+	while _active_gameplay.phase == "kickFlight": await get_tree().process_frame
 	assert(_active_gameplay.user_score == 3 and _active_gameplay.phase == "gameEnded")
 	print("Verified field goal flight and score")
 	get_viewport().get_texture().get_image().save_png(out_dir + "/23_rewards.png")

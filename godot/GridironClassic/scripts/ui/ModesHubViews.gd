@@ -430,7 +430,7 @@ func _build_seasons() -> void:
 	h2.custom_minimum_size = Vector2(328, 328); h2.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; h2.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED; _face_left(h2)
 
 	var cv2 := VBoxContainer.new(); cv2.alignment = BoxContainer.ALIGNMENT_CENTER; cv2.add_theme_constant_override("separation", 8)
-	cv2.add_child(ThemeFactory.make_label("SEASON %d · WEEK %d (%d-%d)" % [int(camp["seasonNumber"]), int(camp["currentWeek"]), int(camp["wins"]), int(camp["losses"])], 14, ThemeFactory.C_MODE_SEASON))
+	cv2.add_child(ThemeFactory.make_label("SEASON %d · WEEK %d (%d-%d%s)" % [int(camp["seasonNumber"]), int(camp["currentWeek"]), int(camp["wins"]), int(camp["losses"]), "-%d" % int(camp["ties"]) if camp.get("ties",0)>0 else ""], 14, ThemeFactory.C_MODE_SEASON))
 	cv2.add_child(ThemeFactory.make_label("TODAY'S GAME: %s vs %s" % [camp["userTeam"], cg["oppAbbr"]], 24, Color.WHITE, true))
 	var score := ThemeFactory.make_label("%d  -  %d" % [cg["userScore"], cg["cpuScore"]], 54, Color.WHITE, true, true)
 	score.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -456,6 +456,7 @@ func _build_seasons() -> void:
 		launch_gameplay.emit({"kind": "season", "game": cg, "startDefense": true})
 	)
 	btn_box.add_child(pb); btn_box.add_child(db)
+	db.visible = cg["status"]!="in_progress" # A game under way resumes with whoever has the ball.
 	cv2.add_child(btn_box)
 	if cg["status"] == "pending":
 		var kickoff := ThemeFactory.make_button("RETURN OPENING KICK   ·   1 STAM","metallic",16,ThemeFactory.C_ACCENT_TEXT)
