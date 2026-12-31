@@ -22,6 +22,9 @@ func _process(_delta: float) -> void:
 		row[1].text = "%s   /   %02d:%02d:%02d LEFT" % [ev.programName.to_upper(),int(rem/3600),int(rem/60)%60,rem%60]
 		row[2].disabled = GameStore.profile.level<ev.minLevel or GameStore.profile.stamina<ev.staminaCost
 
+var _plan_scroll := 0
+var _plan_view: ScrollContainer
+
 func show_screen(route_name: String) -> void:
 	_events.clear()
 	_second = -1
@@ -351,12 +354,25 @@ func _build_gameplan() -> void:
 	var sc := ScrollContainer.new()
 	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	v.add_child(sc)
-	var grid := GridContainer.new()
-	grid.columns = 4
-	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	sc.add_child(grid)
-	for play in GameStore.plays:
-		if play.category in ["Run","Short Pass","Long Pass","Play Action"]: grid.add_child(_counter(play))
+	var book := VBoxContainer.new()
+	book.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sc.add_child(book)
+	for category in ["Run","Short Pass","Long Pass","Play Action"]:
+		book.add_child(ThemeFactory.make_label(category.to_upper(),18,Color.WHITE,true))
+		var grid := GridContainer.new()
+		grid.columns = 4
+		grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		book.add_child(grid)
+		for play in GameStore.plays:
+			if play.category==category: grid.add_child(_counter(play))
+	# Arming a counter redraws the page; stay where the player had scrolled to.
+	if _plan_scroll>0: _restore_scroll(sc,_plan_scroll)
+	_plan_scroll = 0
+	_plan_view = sc
+
+func _restore_scroll(sc: ScrollContainer, to: int) -> void:
+	for wait in 2: await get_tree().process_frame
+	if is_instance_valid(sc): sc.scroll_vertical = to
 
 func _counter(play: Dictionary) -> Button:
 	var armed := GameStore.gameplan_play_ids.has(play.id)
@@ -364,7 +380,10 @@ func _counter(play: Dictionary) -> Button:
 	btn.custom_minimum_size = Vector2(200,48)
 	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	btn.disabled = not armed and GameStore.gameplan_play_ids.size()>=5
-	btn.pressed.connect(func(): GameStore.toggle_gameplan(play.id); show_screen("GAMEPLAN"))
+	btn.pressed.connect(func():
+		_plan_scroll = _plan_view.scroll_vertical if is_instance_valid(_plan_view) else 0
+		GameStore.toggle_gameplan(play.id)
+		show_screen("GAMEPLAN"))
 	return btn
 
 # --- S18 SEASONS HUB ---

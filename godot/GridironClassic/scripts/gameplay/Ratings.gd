@@ -5,9 +5,9 @@ const SOURCES := {
 	"CTH":"CAT","POW":"HTP","TAS":"THA","TAM":"THA","TAD":"THA","TOR":"THA",
 	"JKM":"AGI","SPM":"ELU","SFA":"STR","CAR":"AWR","BCV":"AWR","JMP":"AGI",
 	"SPC":"CIT","PBK":"STR","RBK":"STR","IBL":"STR","BKS":"TAK","PMV":"STR",
-	"FMV":"AGI","PUR":"SPD","PLR":"AWR","MCV":"ZCV","PRS":"STR"
+	"FMV":"AGI","PUR":"SPD","PLR":"AWR","MCV":"ZCV","PRS":"STR","PMB":"AGI"
 }
-const KEYS := "SPD ACC AGI STR AWR CTH CIT SPC RTE JMP CAR TRK ELU BCV SPM JKM SFA PBK RBK IBL THP TAS TAM TAD TOR TAK POW BKS PUR PLR MCV ZCV PRS PMV FMV KPW KAC"
+const KEYS := "SPD ACC AGI STR AWR CTH CIT SPC RTE JMP CAR TRK ELU BCV SPM JKM SFA PBK RBK IBL THP TAS TAM TAD TOR TAK POW BKS PUR PLR MCV ZCV PRS PMV FMV KPW KAC PMB"
 
 static func resolve(card: Dictionary, boosts: Array = []) -> Dictionary:
 	var stats: Dictionary = card.get("stats",{})
@@ -29,6 +29,11 @@ static func skill(player: Dictionary, key: String) -> float:
 
 static func speed(p: Dictionary) -> float:
 	return (6.2+3.1*skill(p,"SPD"))*(.94 if p.hasBall else 1.0)
+
+# Shuffling around the pocket, ball up and ready to throw. PMB (pocket mobility) is a skill of
+# its own: a statue with quick feet still slides well, and a sprinter has to run to use his speed.
+static func pocket_speed(p: Dictionary) -> float:
+	return 3.3+1.9*skill(p,"PMB")
 
 static func steer(p: Dictionary, desired: Vector2, delta: float, route := false) -> Vector2:
 	var v := Vector2(p.vx,p.vy)

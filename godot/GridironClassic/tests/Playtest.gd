@@ -19,6 +19,7 @@ func _ready() -> void:
 	await _catching()
 	await _goal_line()
 	await _throw_away()
+	await _scrambling()
 	await _switching()
 	await _solid_line()
 	await _pitching()
@@ -177,17 +178,83 @@ func _goal_line() -> void:
 		var deepest := 0.0
 		for p in game.players_state: deepest = maxf(deepest,p.y)
 		var after := 0.0
-		for shell in ["man","two","three","four"]:
+		for shell in ["man","two","three","four","six","prevent"]:
 			await start(pass_play(),yard)
 			game.snap_ball()
 			game._shell = shell
 			for p in game.players_state:
-				if not p.isOffense: p.zone = shell!="man"
+				if p.isOffense: continue
+				var marks: Dictionary = game.Playbook.ZONES.get(shell,{})
+				p.zone = marks.has(p.role)
+				if p.zone: p.spot = Vector2(marks[p.role][0],marks[p.role][1])
 			for i in 90:
 				steps(1)
 				for p in game.players_state:
 					if not p.isOffense: after = maxf(after,p.y)
 		check(deepest<=108.0 and after<=109.0,"defense stays in the end zone from the %d (lined up %.1f, live %.1f, end line 110)" % [yard,deepest,after])
+
+func _scrambling() -> void:
+	await start("play_four_verts",40)
+	game.snap_ball()
+	steps(30)
+	await get_tree().process_frame
+	var shown := func(): return hud._rec_buttons.values().filter(func(e): return e.btn.visible).size()
+	check(shown.call()>=4 and hud._scramble_button.visible and not hud._slide_button.visible,"passer sees receivers and SCRAMBLE, no SLIDE")
+	var qb: Dictionary = game._find_player("QB")
+	# Nobody else interferes while the controls are checked.
+	for p in game.players_state:
+		if not p.isOffense: p.stunned = 99.0
+	var stick: Vector2 = hud._stick_base.get_global_rect().get_center()
+	touch(stick,true)
+	drag(stick,stick+Vector2(-90,0))
+	steps(40)
+	var pocket := Vector2(qb.vx,qb.vy).length()
+	check(pocket>2.5 and game.phase=="liveQB" and shown.call()>=4,"slides around the pocket with every receiver still live (%.1f yd/s)" % pocket)
+	drag(stick,stick+Vector2(0,-90))
+	steps(150)
+	check(game.phase=="liveQB" and qb.y<game.ball_yardline and shown.call()>=1,"stays a passer behind the line without the switch")
+	qb.x = 0.0
+	qb.y = game.ball_yardline-7.0
+	var on: Vector2 = hud._scramble_button.get_global_rect().get_center()
+	touch(on,true,1); touch(on,false,1)
+	drag(stick,stick+Vector2(90,0))
+	var wr: Dictionary = game._find_player("WR1")
+	var deep: float = wr.y
+	steps(40)
+	var sprint := Vector2(qb.vx,qb.vy).length()
+	check(game.scrambling and shown.call()==0 and not hud._qb_bar.visible and hud._slide_button.visible,"SCRAMBLE hides every pass button and shows SLIDE")
+	check(sprint>pocket*1.25,"scrambling is a sprint (%.1f against %.1f)" % [sprint,pocket])
+	check(wr.y>deep+2 or wr.wpIdx>=wr.routes.size(),"receivers keep running their routes")
+	game.throw_pass("WR1",false)
+	game.throw_ball_away()
+	check(game.phase=="liveQB","no throwing while scrambling")
+	touch(on,true,1); touch(on,false,1)
+	steps(2)
+	check(not game.scrambling and shown.call()>=1 and hud._qb_bar.visible and not hud._slide_button.visible,"pressing it again brings the pass buttons back")
+	for i in 7:
+		touch(on,true,1); touch(on,false,1)
+		steps(1)
+	check(game.scrambling and shown.call()==0,"rapid presses always match the switch")
+	drag(stick,stick+Vector2(0,-90))
+	for i in 240:
+		steps(1)
+		if qb.y>game.ball_yardline+4: break
+	check(game.phase=="liveRunner" and not game.scrambling and shown.call()==0 and hud._slide_button.visible and not hud._scramble_button.visible,"crosses the line as a runner with SLIDE ready")
+	var spot: int = roundi(qb.y)-game.ball_yardline
+	var from_line: int = game.ball_yardline
+	touch(hud._slide_button.get_global_rect().get_center(),true,1)
+	touch(hud._slide_button.get_global_rect().get_center(),false,1)
+	check(game._player_nodes[qb.id].find_children("*","AnimationPlayer",true,false)[0].current_animation=="Slide","he slides feet first")
+	steps(90)
+	touch(stick,false)
+	check(game.phase=="playOver" and game.ball_yardline==from_line+spot,"the slide keeps the %d yards" % spot)
+	await start("play_mesh",40)
+	check(not game.scrambling and not hud._scramble_button.visible,"the next play starts with the switch off")
+	await start("def_43_cover2",40,true)
+	game.snap_ball()
+	steps(30)
+	game.toggle_scramble()
+	check(not game.scrambling and not hud._scramble_button.visible and not hud._slide_button.visible,"no scramble controls on defense")
 
 func _throw_away() -> void:
 	await start(pass_play())

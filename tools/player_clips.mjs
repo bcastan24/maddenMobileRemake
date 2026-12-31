@@ -172,6 +172,12 @@ const side = [[0, { ...tuck, sp: [-14], ch: [-10], hd: [18], aL: [30, 0, 20], fL
   [1.25, { root: [6, 12, 83], ch: [0, -20, 0], hd: [-6, -18, 4], tR: [32, 0, 8], kR: -46, tL: [26, 0, 4], kL: -40 }]];
 clip("Fall_Left", side);
 mirrored("Fall_Right", side.map(([t, p]) => [t, { ...p, ...(t === 0 ? { aL: tuck.aR, fL: tuck.fR, hL: tuck.hR, aR: [30, 0, 20], fR: [70], hR: [0] } : {}) }]));
+// The quarterback gives himself up: sits down at full speed, feet first, ball tucked away.
+clip("Slide", [[0, { ...tuck, sp: [-14], ch: [-10], hd: [18], aL: [30, 0, 20], fL: [70], tL: [40, 0, 5], kL: -50, tR: [-14, 0, 5], kR: -36 }],
+  [.12, { root: [16, 0, 0], sp: [-16], ch: [-10], hd: [6], aL: [46, 0, 44], fL: [50], tL: [66, 0, 5], kL: -44, ftL: 6, tR: [34, 0, 8], kR: -78 }],
+  [.28, { root: [46, 0, 6], sp: [-18], ch: [-10], nk: [-10], hd: [-10], aL: [64, 0, 62], fL: [34], tL: [60, 0, 5], kL: -20, ftL: 14, tR: [66, 0, 20], kR: -112, ftR: -20, z: .22 }],
+  [.5, { root: [62, 0, 8], sp: [-20], ch: [-12], nk: [-14], hd: [-14], aL: [30, 0, 66], fL: [40], tL: [44, 0, 6], kL: -8, ftL: 10, tR: [62, 0, 30], kR: -118, z: .4 }],
+  [1.05, { root: [48, 0, 6], sp: [-26], ch: [-14], hd: [-8], aL: [0, 0, 40], fL: [36], tL: [44, 0, 8], kL: -14, tR: [66, 0, 26], kR: -116, z: .45 }]]);
 // Run over by the ball carrier: flat on the back, rolls, pushes up to a knee, stands.
 clip("Knockdown", [[0, { ...ready, aL: [50, 0, 20], aR: [50, 0, 20], fL: [50], fR: [50] }],
   [.12, { root: [16, 0, 0], sp: [-30, 0, 0], ch: [-18], nk: [-8], hd: [-14], aL: [92, 0, 40], aR: [92, 0, 40], fL: [16], fR: [16], tL: [70, 0, 10], kL: -40, tR: [44, 0, 10], kR: -40, z: .2 }],

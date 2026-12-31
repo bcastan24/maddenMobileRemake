@@ -23,6 +23,7 @@ var _banner_panel: PanelContainer
 var _banner_lbl: Label
 
 var _playcall_modal: PanelContainer
+const Playbook := preload("res://scripts/gameplay/Playbook.gd")
 var _play_tab: String = "Suggested" # Suggested | Play Type | Formation
 var _sub_cat: String = ""
 var _flip_pending: bool = false
@@ -46,6 +47,9 @@ var _book_button: Button
 var _play_art: Button
 var _qb_bar: HBoxContainer
 var _runner_bar: Control
+var _scramble_bar: Control
+var _scramble_button: Button
+var _slide_button: Button
 var _def_bar: Control
 var _stick_base: Control
 var _stick_knob: PanelContainer
@@ -382,6 +386,16 @@ func _build_hud() -> void:
 	_qb_bar.add_child(ta_b)
 	add_child(_qb_bar)
 
+	_scramble_bar = Control.new()
+	_scramble_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_scramble_bar.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(_scramble_bar)
+	_scramble_button = _round_action(_scramble_bar,"SCRAMBLE",sr+150,sb,138)
+	_on_touch(_scramble_button,func(): sim.toggle_scramble())
+	_slide_button = _round_action(_scramble_bar,"SLIDE",sr+8,sb+98,116)
+	_on_touch(_slide_button,func(): sim.slide())
+	sim.scramble_changed.connect(func(_on): _refresh_qb_controls())
+
 	_runner_bar = Control.new()
 	_runner_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_runner_bar.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -426,7 +440,7 @@ func _round_action(parent: Control, title: String, right: float, bottom: float, 
 	b.add_theme_stylebox_override("pressed",ThemeFactory.make_flat(Color("#303c45"), Color.WHITE,3,int(diameter/2)))
 	b.add_theme_font_override("font",ThemeFactory.font_display)
 	b.add_theme_font_size_override("font_size",22)
-	if title in ["SKILL MOVE","DIVE HIT","SWITCH"]:
+	if title in ["SKILL MOVE","DIVE HIT","SWITCH","SCRAMBLE","SLIDE"]:
 		b.text = ""
 		var symbol := _ActionIcon.new()
 		symbol.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -609,9 +623,10 @@ func _refresh_playcall_ui() -> void:
 
 	if _play_tab == "Play Type" and _sub_cat.is_empty():
 		if on_def:
-			for f in ["4-3 Over", "3-4 Odd", "Nickel 2-4-5", "Dime Flat", "Goal Line"]:
-				var cnt := side_plays.filter(func(p): return p.get("formation", "") == f).size()
-				if cnt > 0: _add_category_stencil_card(f, "%d PLAYS" % cnt, f == "4-3 Over", true)
+			var due := "Run Stop" if sim.ytg<=2 else ("Zone" if sim.ytg>=8 else "Man")
+			for f in ["Man", "Zone", "Blitz", "Run Stop"]:
+				var cnt := side_plays.filter(func(p): return p.get("callType", "") == f).size()
+				if cnt > 0: _add_category_stencil_card(f, "%d PLAYS" % cnt, f == due, true)
 			return
 		var rec_cat := "Run" if (sim and sim.ytg <= 4) else ("Long Pass" if (sim and sim.down >= 3 and sim.ytg >= 8) else "Short Pass")
 		for cat in ["Run", "Short Pass", "Long Pass", "Play Action", "Special Teams"]:
@@ -629,8 +644,8 @@ func _refresh_playcall_ui() -> void:
 		return
 
 	var pool := side_plays.filter(func(p):
-		if _play_tab == "Suggested": return on_def or p.get("isSuggested", false)
-		if _play_tab == "Play Type" and not on_def: return p.get("category", "") == _sub_cat
+		if _play_tab == "Suggested": return p.get("isSuggested", false)
+		if _play_tab == "Play Type": return p.get("callType" if on_def else "category", "") == _sub_cat
 		return p.get("formation", "") == _sub_cat
 	)
 	for p in pool:
@@ -798,6 +813,18 @@ func _build_pause_modal() -> void:
 	_pause_modal.add_child(v)
 	add_child(_pause_modal)
 
+# Everything the quarterback can press follows from two facts: the phase, and whether the
+# scramble switch is on. Receiver buttons follow the same switch through the field's projection.
+func _refresh_qb_controls() -> void:
+	var passer: bool = sim.phase=="liveQB" and not sim.is_defense_turn
+	_qb_bar.visible = passer and not sim.scrambling
+	_scramble_button.visible = passer
+	_slide_button.visible = sim.can_slide()
+	var lit := ThemeFactory.make_flat(Color("#b7791f") if sim.scrambling else Color(.04,.035,.04,.77),Color("#ffe08a") if sim.scrambling else Color(.88,.88,.9,.82),4 if sim.scrambling else 2,69)
+	for state in ["normal","hover","pressed"]: _scramble_button.add_theme_stylebox_override(state,lit)
+	if sim.scrambling:
+		for role in _rec_buttons: _rec_buttons[role].btn.visible = false
+
 func _on_phase_changed(p: String) -> void:
 	var on_def: bool = (sim != null and sim.is_defense_turn)
 	_touchdown_strip.visible = p == "touchdown"
@@ -814,7 +841,7 @@ func _on_phase_changed(p: String) -> void:
 	_play_art.visible = p == "preSnap" and sim.selected_play.get("id") != "play_fg" and not sim.one_on_one()
 	_stick_base.modulate.a = .64 if p == "preSnap" else 1.0
 	if p != "liveRunner": _skill_report.hide()
-	_qb_bar.visible = (not on_def and p == "liveQB")
+	_refresh_qb_controls()
 	_runner_bar.visible = (not on_def and p == "liveRunner")
 	_def_bar.visible = (on_def and p in ["liveHandoff", "liveQB", "ballInAir", "liveRunner"])
 	_switch_button.visible = on_def
@@ -848,6 +875,11 @@ func _on_receivers_projected(map: Dictionary) -> void:
 			btn.position = Vector2(clampf(pt.x - 36, safe["left"] + 8, vs.x - safe["right"] - 80), clampf(pt.y - 68, safe["top"] + 62, vs.y - safe["bottom"] - 120))
 			if sim.phase == "preSnap":
 				btn.position.y = minf(btn.position.y, _play_art.global_position.y - 85.0)
+			# Never on top of the quarterback's own buttons.
+			if sim.phase=="liveQB":
+				for own in [_scramble_button,_qb_bar]:
+					var box: Rect2 = own.get_global_rect()
+					if box.intersects(Rect2(btn.position,btn.size)): btn.position.y = box.position.y-btn.size.y-6
 			btn.modulate.a = 1.0 if is_open or sim.phase == "preSnap" else 0.64
 			btn.add_theme_stylebox_override("normal", entry["sb_open"] if is_open else entry["sb_closed"])
 		else:
@@ -1047,13 +1079,14 @@ class _PlayDiagramDraw extends Control:
 
 		var flip_s := -1.0 if flipped else 1.0
 		var routes: Dictionary = play_def.get("routes", {})
-		for role in routes.keys():
-			var pts: Array = routes[role]
-			if pts.is_empty(): continue
-			var base_x_off := -0.34 if role in ["WR1", "CB1"] else (0.34 if role in ["WR2", "CB2"] else (0.17 if role in ["TE", "S2", "LB3"] else (-0.17 if role in ["S1", "LB1"] else 0.0)))
-			var sx := w * (0.5 + base_x_off * flip_s)
-			var sy := los_y - (10.0 if is_def else (-16.0 if role == "HB" else -5.0))
+		var wide := w/44.0
+		for role in (Playbook.FRONT if is_def else Playbook.BASE):
+			var pts: Array = routes.get(role,[])
+			var at: Vector2 = Playbook.front_spot(play_def.get("formation",""),role) if is_def else Playbook.offense_spot(play_def.get("formation",""),role)
+			var sx := w*.5+at.x*wide*flip_s
+			var sy := los_y-at.y*2.15+(-2.0 if is_def else 5.0)
 			draw_circle(Vector2(sx, sy), 2.3, Color.WHITE)
+			if pts.is_empty(): continue
 
 			var cur := Vector2(sx, sy)
 			var col: Color
@@ -1063,14 +1096,14 @@ class _PlayDiagramDraw extends Control:
 				var is_pri: bool = (role == play_def.get("primaryTarget", ""))
 				col = Color("#EF4444") if is_pri else (Color.WHITE if play_def.get("shortTag") == "RUN" else Color("#c6be48"))
 			for pt in pts:
-				var nxt := Vector2(clampf(sx + float(pt[0]) * 3.1 * flip_s, 8, w - 8), clampf(sy - float(pt[1]) * 2.15, 6, h - 6))
+				var nxt := Vector2(clampf(sx + float(pt[0]) * wide * flip_s, 8, w - 8), clampf(los_y - float(pt[1]) * 2.15, 6, h - 6))
 				draw_line(cur, nxt, col, 2.2, true)
 				cur = nxt
 			if pts.size() >= 1:
 				var prev_pt := Vector2(sx, sy)
 				if pts.size() >= 2:
 					var pp = pts[pts.size() - 2]
-					prev_pt = Vector2(clampf(sx + float(pp[0]) * 3.1 * flip_s, 8, w - 8), clampf(sy - float(pp[1]) * 2.15, 6, h - 6))
+					prev_pt = Vector2(clampf(sx + float(pp[0]) * wide * flip_s, 8, w - 8), clampf(los_y - float(pp[1]) * 2.15, 6, h - 6))
 				var dir := (cur - prev_pt)
 				if dir.length() > 2.0:
 					dir = dir.normalized()
@@ -1114,6 +1147,11 @@ class _ActionIcon extends Control:
 			for side in [-1,1]:
 				draw_circle(Vector2(side*16,-25),12,ink)
 				draw_line(Vector2(side*16,-9),Vector2(side*16,19),ink,22)
+		elif caption == "SLIDE":
+			draw_circle(Vector2(-30,-28),11,ink)
+			draw_line(Vector2(-24,-13),Vector2(-8,10),ink,20)
+			for bend in [[-8,12,18,8,44,14],[-6,8,14,-8,20,14],[-26,-8,-38,6,-44,18]]:
+				draw_polyline(PackedVector2Array([Vector2(bend[0],bend[1]),Vector2(bend[2],bend[3]),Vector2(bend[4],bend[5])]),ink,9,true)
 		else:
 			draw_circle(Vector2(14,-40),11,ink)
 			draw_line(Vector2(5,-28),Vector2(-10,1),ink,22)

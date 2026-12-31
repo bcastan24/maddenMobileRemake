@@ -36,6 +36,7 @@ var collectibles_inv: Dictionary = {}
 #   [stat, goal]: a milestone. Reaching it puts the item on the bench.
 #   ["event", id], ["set", id] or ["tourney"]: something that already pays the item out.
 # Stats are "<mode>_<what>", counted by track(). "any" adds up every mode.
+const Playbook := preload("res://scripts/gameplay/Playbook.gd")
 const EARN := {
 	"set_trophy_silver": [["event","ev_scrimmage"],["season_td",2],["event_rush",50],["h2h_pass",60],["packs",2]],
 	"wheel_pro": [["event","ev_daily_warmup"],["season_win",1],["h2h_td",2]],
@@ -112,6 +113,8 @@ func _load_catalog() -> void:
 			sets.append({"id":"club_"+club.abbr,"title":club.name+" Team Set","description":"Trade two "+club.abbr+" Silver players for a Pro Pack.","category":"Team Sets","reqKind":"player","reqTier":"silver","reqTeam":club.abbr,"reqCount":2,"rewardPackId":"pack_pro","rewardCoins":0,"isRepeatable":false})
 	live_events = parsed.get("liveEvents", [])
 	plays = parsed.get("plays", [])
+	for call in plays:
+		if call.category=="Defense": Playbook.draw_defense(call)
 	achievements = parsed.get("achievements", []).duplicate(true)
 
 func _init_default_state() -> void:
