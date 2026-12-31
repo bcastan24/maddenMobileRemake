@@ -157,7 +157,10 @@ func _build_live_events() -> void:
 			var timer := ThemeFactory.make_label(ev.programName.to_upper(),14,ThemeFactory.C_MODE_EVENTS)
 			tv.add_child(timer)
 			hr.add_child(tv)
-			if is_done: hr.add_child(ThemeFactory.make_label("✓", 16, ThemeFactory.C_SUCCESS_TEXT))
+			if is_done: 
+				var done_mark := ThemeFactory.make_icon("check",26)
+				done_mark.modulate = ThemeFactory.C_SUCCESS_TEXT
+				hr.add_child(done_mark)
 			cv.add_child(hr)
 
 			var dl := ThemeFactory.make_label(ev["description"], 15, ThemeFactory.C_MUTED); dl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; dl.custom_minimum_size = Vector2(0, 64)

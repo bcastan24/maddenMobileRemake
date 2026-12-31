@@ -21,6 +21,10 @@ func _ready() -> void:
 	await _throw_away()
 	await _switching()
 	await _solid_line()
+	await _pitching()
+	await _live_events()
+	await _earning()
+	await _glyphs()
 	print("PLAYTEST %s" % ("OK" if failures == 0 else "FAILED: %d" % failures))
 	get_tree().quit(0 if failures == 0 else 1)
 
@@ -63,6 +67,18 @@ func start(play_id: String, yard := 35, defense := false) -> void:
 	game.select_play(GameStore.plays.filter(func(p): return p.id==play_id)[0])
 	steps(52)
 	await get_tree().process_frame
+	await get_tree().process_frame
+
+func start_event(id: String) -> void:
+	if game:
+		game.queue_free()
+		await get_tree().process_frame
+	game = load("res://scenes/Gameplay3D.tscn").instantiate()
+	game.configure_match({"kind":"liveEvent","event":GameStore.live_events.filter(func(e): return e.id==id)[0]})
+	add_child(game)
+	game.set_physics_process(false)
+	hud = game.find_children("*","Control",true,false).filter(func(n): return n.has_method("bind_match"))[0]
+	steps(60)
 	await get_tree().process_frame
 
 func button(caption: String) -> Button:
@@ -376,3 +392,124 @@ func _swipe_items(sc: ScrollContainer, sideways: bool, title: String) -> void:
 		touch(Vector2(-50,-50),false)
 	check(stuck.is_empty() and not kinds.is_empty(),"%s scrolls from its items %s%s" % [title,kinds.keys(),"" if stuck.is_empty() else " STUCK ON "+str(stuck)])
 	check(pressed[0]==0,"%s swipes do not press buttons" % title)
+
+# The toss is a throw: the back runs wide and meets the ball in the air.
+func _pitching() -> void:
+	for setup in [["play_hb_toss",false],["play_hb_toss",true],["play_hb_pitch",false]]:
+		await start(setup[0])
+		if setup[1]:
+			game.flip_play()
+			steps(52)
+		game.snap_ball()
+		var side: float = game._toss
+		var hb: Dictionary = game._find_player("HB")
+		var qb: Dictionary = game._find_player("QB")
+		var jump := 0.0
+		var gap := 99.0
+		var airborne := 0
+		while game.phase=="liveHandoff":
+			var was := Vector2(hb.x,hb.y)
+			steps(1)
+			jump = maxf(jump,was.distance_to(Vector2(hb.x,hb.y)))
+			gap = minf(gap,Vector2(hb.x-qb.x,hb.y-qb.y).length())
+			if not hb.hasBall and not qb.hasBall: airborne += 1
+		var name := "%s%s" % [setup[0]," flipped" if setup[1] else ""]
+		check(jump<.2,"%s: back runs to his spot, longest step %.2f yd" % [name,jump])
+		check(gap>2.5 and airborne>15,"%s: ball flies %.2fs, back never within %.1f yd of the passer" % [name,airborne*STEP,gap])
+		check(hb.x*side>2.5 and hb.vx*side>3,"%s: caught %.1f yd wide while running %.1f yd/s outside" % [name,hb.x*side,hb.vx*side])
+		steps(45)
+		check(hb.x*side>6,"%s: untouched back gets around the end (%.1f yd wide)" % [name,hb.x*side])
+
+func _live_events() -> void:
+	await start_event("ev_scrimmage")
+	check(game.players_state.size()==2 and game.phase=="preSnap","Oklahoma is one runner against one linebacker, no playbook")
+	check(is_equal_approx(game.ball_yardline,85),"Oklahoma starts 15 yards out")
+	var wins := 0
+	for n in 12:
+		await start_event("ev_scrimmage")
+		seed(n)
+		game.snap_ball()
+		var me: Dictionary = game.players_state[0]
+		for i in 400:
+			if game.phase!="liveRunner": break
+			var lb: Dictionary = game.players_state[1]
+			var away := -1.0 if lb.x>me.x else 1.0
+			game.stick_vec = Vector2(away*.55 if absf(me.x)<4 else 0.0,-1)
+			if Vector2(lb.x-me.x,lb.y-me.y).length()<3: game.trigger_skill_move("JUKE")
+			steps(1)
+		if game.phase=="touchdown": wins += 1
+	check(wins>=2 and wins<=11,"the linebacker can be beaten but not every time (%d of 12)" % wins)
+	await start_event("ev_scrimmage")
+	game.snap_ball()
+	for i in 300:
+		if game.phase!="liveRunner": break
+		game.stick_vec = Vector2(1,0)
+		steps(1)
+	for i in 400:
+		if game.phase=="preSnap": break
+		if game.phase=="playOver": game.next_play()
+		steps(1)
+	check(game.drill_attempt==2 and game.ball_yardline==game.DRILL_SPOT and game.players_state.size()==2,"a failed try lines up the same one-on-one again")
+
+	await start_event("ev_daily_warmup")
+	check(game.callable_plays().all(func(p): return p.category=="Run"),"rushing event only offers runs")
+	await start_event("ev_freeze")
+	check(game.callable_plays().all(func(p): return p.category not in ["Run","Special Teams"]),"freeze event only offers passes")
+	check(game._frost>0,"freeze event is played in the snow")
+	await start_event("ev_clutch_fg")
+	check(game.selected_play.id=="play_fg" and 100-game.ball_yardline+17==45,"clutch kick is a 45-yard field goal straight away")
+	await start_event("ev_domination")
+	check(game.ball_yardline==65 and game.quarter==4 and game.cpu_score-game.user_score==6,"comeback starts at the 35, down 6 in the 4th")
+	game.drill_attempt = 9
+	game._finish_or_advance("GAIN",false,false)
+	check(game.phase!="gameEnded","comeback runs on downs and clock, not a number of tries")
+	for ev in GameStore.live_events:
+		await start_event(ev.id)
+		check(game.objective_text()!="" and hud._drill_lbl.text==game.objective_text(),"%s shows its goal: %s" % [ev.id,game.objective_text()])
+
+func _earning() -> void:
+	game.queue_free()
+	game = null
+	var view: Control = load("res://scripts/ui/StoreSetsAuctionView.gd").new()
+	add_child(view)
+	view.show_sets()
+	await get_tree().process_frame
+	for s in GameStore.sets:
+		var fine := true
+		for i in range(1,int(s.reqCount)+1):
+			view._open_set_detail(s)
+			view._open_earn_popup(s,i)
+			await get_tree().process_frame
+			var popup: Control = view._detail_modal.find_child("EarnPopup",true,false)
+			if popup==null or popup.find_child("GoButton",true,false)==null or view._earn_text(s,i)[0]=="": fine = false
+			# Whatever the popup promises has to pay out what the slot needs.
+			var route := GameStore.earn_route(s,i)
+			if route.is_empty(): fine = fine and s.id.begins_with("club_")
+			elif route[0]=="event": fine = fine and GameStore.live_events.any(func(e): return e.id==route[1] and e.get("rewardCollectibleId","")==s.reqId)
+			elif route[0]=="set": fine = fine and GameStore.sets.any(func(o): return o.id==route[1] and o.get("rewardCollectibleId","")==s.reqId)
+			elif route[0]=="tourney": fine = fine and s.reqId=="trophy_gold"
+			view._detail_modal.hide()
+		if not fine or not s.id.begins_with("club_"): check(fine,"%s: every slot explains a route that really pays out" % s.id)
+	var obj: Dictionary = GameStore.sets.filter(func(s): return s.id=="set_mm_obj")[0]
+	var before := int(GameStore.collectibles_inv.get("trophy_elite",0))
+	GameStore.track("h2h","rush",499)
+	check(GameStore.collectibles_inv.get("trophy_elite",0)==before and GameStore.milestone(obj,3).done==499,"499 of 500 rushing yards pays nothing yet")
+	GameStore.track("h2h","rush",1)
+	GameStore.track("h2h","rush",600)
+	check(GameStore.collectibles_inv.trophy_elite==before+1 and not GameStore.take_awards().is_empty(),"500 rushing yards pays one Elite Trophy, once")
+	var gold: Dictionary = GameStore.sets.filter(func(s): return s.id=="set_legends_moss")[0]
+	var cards := GameStore.player_instances.size()
+	GameStore.track("season","win",3)
+	check(GameStore.player_instances.size()>cards and GameStore.milestone(gold,1).paid,"player sets pay a player")
+	view.queue_free()
+
+# iPhone has no fallback fonts here, so every symbol in the interface must exist in ours.
+func _glyphs() -> void:
+	var missing := []
+	for folder in ["ui","gameplay","autoload"]:
+		for file in DirAccess.get_files_at("res://scripts/"+folder):
+			if not file.ends_with(".gd"): continue
+			for line in FileAccess.get_file_as_string("res://scripts/%s/%s" % [folder,file]).split("\n"):
+				for c in line.get_slice("#",0) if not line.strip_edges().begins_with("#") else "":
+					if c.unicode_at(0)>127 and not (ThemeFactory.font_display.has_char(c.unicode_at(0)) and ThemeFactory.font_body.has_char(c.unicode_at(0))): missing.append(c+" "+file)
+	check(missing.is_empty(),"no symbols the phone cannot draw %s" % [missing])

@@ -41,6 +41,9 @@ var drill_max: int = 4
 var drill_completions: int = 0
 var drill_pass_yds: int = 0
 var drill_rush_yds: int = 0
+var _toss := 0.0 # Side of the field a pitch is headed for; zero on a handoff.
+var _toss_from := Vector3.ZERO
+var _frost := 0.0
 
 var kick_aim_deg: float = 0.0
 var kick_power_fill: float = 0.0
@@ -74,6 +77,10 @@ const HANDOFF_TIME := .42 # The ball settles in the runner's hands here.
 const DEEPEST_ALIGN := 106.0 # The end line is at 110.
 const DEEPEST_DROP := 107.0
 const GRIP := Vector3(-.075,-.075,-.01) # Ball center from the right wrist.
+const TOSS_RELEASE := .34 # The ball leaves the quarterback's hands.
+const TOSS_FLIGHT := .44
+const DRILL_LANE := 8.0 # Half the width of the one-on-one lane.
+const DRILL_SPOT := 85
 const TACKLE_TIME := 1.15 # Long enough for both men to hit the turf and settle.
 const DIVE_TIME := .28
 const GAITS := ["Jog","Run","Jog_Carrier","Run_Carrier"]
@@ -123,10 +130,11 @@ func configure_match(ctx: Dictionary) -> void:
 			var ct: String = event_def.get("challengeType", "passingDrill")
 			quarter = 4
 			clock_sec = 60 if ct == "comeback" else 90
-			ball_yardline = 65 if ct == "comeback" else (72 if ct == "fgDrill" else 30)
+			ball_yardline = {"comeback":65,"fgDrill":72,"oklahoma":DRILL_SPOT}.get(ct,30)
 			user_score = 14 if ct == "comeback" else 0
 			cpu_score = 20 if ct == "comeback" else 0
-			drill_max = 2 if ct == "fgDrill" else 4
+			drill_max = {"fgDrill":2,"oklahoma":3}.get(ct,4)
+			_frost = 1.0 if event_def.get("weather","")=="snow" else 0.0
 		"h2h":
 			h2h_match = ctx.get("match", {})
 			cpu_abbr = h2h_match.get("teamAbbr", "NE")
@@ -160,8 +168,12 @@ func _ready() -> void:
 	_player_scene = load("res://assets/models/player_rigged.glb")
 	if _opening_return and mode_kind == "season" and not is_defense_turn:
 		_begin_return()
+	elif not _fixed_play().is_empty():
+		_open_playbook()
 	else:
 		select_play(_default_play(), false)
+	if one_on_one(): _build_drill_lane()
+	if _frost>0: _build_snow()
 	AudioFX.set_crowd_active(true)
 
 func _exit_tree() -> void:
@@ -171,7 +183,106 @@ func _default_play() -> Dictionary:
 	if is_defense_turn:
 		var dp := GameStore.plays.filter(func(p): return p.get("category", "") == "Defense")
 		if not dp.is_empty(): return dp[0]
-	return GameStore.plays[3] if GameStore.plays.size() > 3 else GameStore.plays[0]
+	return callable_plays()[mini(3,callable_plays().size()-1)]
+
+# ---------- Live event rules ----------
+func challenge() -> String:
+	return event_def.get("challengeType","") if mode_kind=="liveEvent" else ""
+
+func one_on_one() -> bool:
+	return challenge()=="oklahoma"
+
+# What can be called right now. A passing event only offers passes, and so on.
+func callable_plays() -> Array:
+	return GameStore.plays.filter(func(p):
+		if (p.category=="Defense")!=is_defense_turn: return false
+		match challenge():
+			"rushingDrill": return p.category=="Run"
+			"passingDrill": return p.category not in ["Run","Special Teams"]
+			"comeback": return p.category!="Special Teams"
+		return true)
+
+# Events built around one situation skip the playbook altogether.
+func _fixed_play() -> Dictionary:
+	match challenge():
+		"oklahoma": return {"id":"drill_oklahoma","name":"Oklahoma Drill","category":"Run","shortTag":"RUN","formation":"","routes":{}}
+		"fgDrill":
+			for p in GameStore.plays:
+				if p.id=="play_fg": return p
+	return {}
+
+func _open_playbook() -> void:
+	var fixed := _fixed_play()
+	if fixed.is_empty():
+		phase = "playbook"
+		phase_changed.emit(phase)
+	else:
+		select_play(fixed)
+
+func objective_text() -> String:
+	match challenge():
+		"oklahoma": return "BEAT THE LINEBACKER INTO THE END ZONE   ·   TRY %d OF %d" % [drill_attempt,drill_max]
+		"rushingDrill": return "RUN FOR 30 YARDS   ·   %d / 30   ·   TRY %d OF %d" % [drill_rush_yds,drill_attempt,drill_max]
+		"passingDrill":
+			var goal := "COMPLETE 2 PASSES" + (" OF %d+ YARDS" % event_def.minAir if event_def.has("minAir") else "")
+			return "%s   ·   %d / 2   ·   TRY %d OF %d" % [goal,drill_completions,drill_attempt,drill_max]
+		"fgDrill": return "MAKE THE 45-YARD FIELD GOAL   ·   TRY %d OF %d" % [drill_attempt,drill_max]
+		"comeback": return "DOWN %d, SCORE A TOUCHDOWN BEFORE TIME RUNS OUT" % (cpu_score-user_score)
+	return ""
+
+func _build_drill_lane() -> void:
+	var cone := CylinderMesh.new()
+	cone.top_radius = .035
+	cone.bottom_radius = .2
+	cone.height = .55
+	var orange := StandardMaterial3D.new()
+	orange.albedo_color = Color("#ff6a13")
+	cone.material = orange
+	var spots := MultiMesh.new()
+	spots.transform_format = MultiMesh.TRANSFORM_3D
+	spots.mesh = cone
+	spots.instance_count = 22
+	for i in 22:
+		spots.set_instance_transform(i,Transform3D(Basis.IDENTITY,_world_pos(DRILL_LANE*(-1 if i%2 else 1),80+(i/2)*2,.27)))
+	var lane := MultiMeshInstance3D.new()
+	lane.multimesh = spots
+	add_child(lane)
+
+func _build_snow() -> void:
+	var snow := CPUParticles3D.new()
+	snow.amount = 420
+	snow.lifetime = 4.0
+	snow.preprocess = 4.0
+	snow.local_coords = false
+	snow.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	snow.emission_box_extents = Vector3(17,1,15)
+	snow.direction = Vector3(.25,-1,0)
+	snow.spread = 14
+	snow.gravity = Vector3.ZERO
+	snow.initial_velocity_min = 2.6
+	snow.initial_velocity_max = 4.2
+	snow.scale_amount_min = .5
+	snow.scale_amount_max = 1.3
+	var flake := QuadMesh.new()
+	flake.size = Vector2.ONE*.17
+	var white := StandardMaterial3D.new()
+	white.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	white.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	white.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	var dot := GradientTexture2D.new()
+	dot.width = 16
+	dot.height = 16
+	dot.fill = GradientTexture2D.FILL_RADIAL
+	dot.fill_from = Vector2(.5,.5)
+	dot.fill_to = Vector2(1,.5)
+	dot.gradient = Gradient.new()
+	dot.gradient.colors = PackedColorArray([Color.WHITE,Color(1,1,1,0)])
+	white.albedo_texture = dot
+	flake.material = white
+	snow.mesh = flake
+	_cam.add_child(snow)
+	snow.position = Vector3(0,3,-13)
+	snow.top_level = false
 
 func _build_environment_and_lights() -> void:
 	var we := WorldEnvironment.new()
@@ -235,16 +346,19 @@ func _build_stadium_and_turf() -> void:
 	tm.shader.code = """
 		shader_type spatial;
 		uniform sampler2D field : source_color, filter_linear_mipmap_anisotropic;
+		uniform float frost = 0.0;
 		void fragment() {
 			vec3 texel = texture(field, UV).rgb;
 			float grass = smoothstep(0.01, 0.06, texel.g - max(texel.r, texel.b));
 			float noise = fract(sin(dot(floor(UV * vec2(1944.,4320.)),vec2(12.9898,78.233))) * 43758.5453);
 			vec3 turf = vec3(0.76, 0.91, 0.31) * texel.g * (0.93 + 0.14 * noise);
 			ALBEDO = mix(texel * 0.81, turf * 0.88, grass);
+			ALBEDO = mix(ALBEDO, vec3(0.74, 0.81, 0.88), frost * grass * (0.24 + 0.2 * noise + 0.12 * sin(UV.x * 31.0) * sin(UV.y * 57.0)));
 			ROUGHNESS = 1.0;
 			SPECULAR = 0.08;
 		}
 	"""
+	tm.set_shader_parameter("frost", _frost)
 	tm.set_shader_parameter("field", ThemeFactory.get_tex("res://assets/textures/field_turf_2k.png"))
 	pm.material = tm
 	turf_mi.mesh = pm
@@ -386,7 +500,7 @@ func select_play(play: Dictionary, enter_presnap: bool = true, keep_flip: bool =
 	phase_changed.emit(phase)
 
 func flip_play() -> void:
-	if phase != "preSnap" or selected_play.get("id") == "play_fg": return
+	if phase != "preSnap" or selected_play.get("id") == "play_fg" or one_on_one(): return
 	play_flipped = not play_flipped
 	_setup_formation(selected_play)
 
@@ -402,6 +516,10 @@ func snap_ball() -> void:
 	_clock_accum = 0.0
 	was_countered = (not is_defense_turn) and (selected_play.get("id", "") in countered_ids)
 	AudioFX.play_sfx("snap")
+	_toss = 0.0
+	if one_on_one():
+		_start_runner()
+		return
 	if was_countered:
 		banner_triggered.emit("COUNTERED!", true)
 
@@ -422,18 +540,54 @@ func snap_ball() -> void:
 		_read_index = 0
 		_read_at = .75-.25*Ratings.skill(_find_player("QB"),"AWR")
 		if _cpu_is_run:
+			_toss = _toss_side(_cpu_play)
 			_handoff_t = 0.0
 			phase = "liveHandoff"
 		else:
 			phase = "liveQB"
 	elif selected_play.get("category", "") == "Run":
-		# Real Choreographed QB -> HB Handoff Sequence!
+		_toss = _toss_side(selected_play)
 		_handoff_t = 0.0
 		phase = "liveHandoff"
 	else:
 		phase = "liveQB"
 	_set_coverage()
 	phase_changed.emit(phase)
+
+func _toss_side(play: Dictionary) -> float:
+	if play.get("id","") not in ["play_hb_toss","play_hb_pitch"]: return 0.0
+	return signf(play.routes.HB[0][0])*(-1.0 if play_flipped else 1.0)
+
+# The quarterback pivots and pitches it underhand while the back is already running wide,
+# so he catches it at full speed outside the tackles with his blockers ahead of him.
+func _step_toss(delta: float) -> void:
+	var before := _handoff_t
+	_handoff_t += delta
+	var hb := _find_player("HB")
+	var qb := _find_player("QB")
+	qb.hasBall = _handoff_t<TOSS_RELEASE
+	qb.y = lerpf(qb.startY,qb.startY-.5,smoothstep(0,.3,_handoff_t))
+	if before<TOSS_RELEASE and _handoff_t>=TOSS_RELEASE:
+		_toss_from = _grip(_player_nodes["o_qb"]).origin
+	if _handoff_t>.06:
+		var run := Vector2(_toss,.16).normalized()*Ratings.speed(hb)
+		var v := Ratings.steer(hb,run,delta)
+		hb.vx = v.x
+		hb.vy = v.y
+		hb.x = clampf(hb.x+v.x*delta,-24,24)
+		hb.y += v.y*delta
+	for i in players_state.size():
+		var p: Dictionary = players_state[i]
+		if _lead_blocker(p.role): _lead_block(p,delta)
+		elif not p.isOffense: _step_defender(i,delta,Vector2(hb.x+_toss*2,hb.y))
+	var flight := clampf((_handoff_t-TOSS_RELEASE)/TOSS_FLIGHT,0,1)
+	ball_state.x = lerpf(qb.x,hb.x,flight)
+	ball_state.y = lerpf(qb.y,hb.y,flight)
+	ball_state.z = 1.1
+	_separate_bodies(delta)
+	if flight>=1:
+		hb.hasBall = true
+		_start_runner()
 
 func switch_defender() -> void:
 	if not is_defense_turn or phase not in ["preSnap", "liveHandoff", "liveQB", "ballInAir", "liveRunner"]:
@@ -572,7 +726,7 @@ func _resolve_move(runner: Dictionary, defender: Dictionary) -> void:
 	var attack := .6*Ratings.skill(runner,rule[2])+.4*Ratings.skill(runner,rule[3])
 	var resist := .6*Ratings.skill(defender,rule[4])+.4*Ratings.skill(defender,rule[5])
 	if _move_kind=="TRUCK": attack += (direction.length()-4.0)*.025
-	if randf()<clampf(.53+(attack-resist)*.8,.1,.94):
+	if randf()<clampf((.75 if one_on_one() else .53)+(attack-resist)*.8,.1,.94):
 		_move_result = "SUCCESS"
 		defender.stunned = rule[6]
 		if _move_kind in ["TRUCK","STIFF ARM"]:
@@ -618,6 +772,7 @@ func _advance_kick(delta: float) -> void:
 	var good: bool = absf(ball_state["x"]) <= 3.08 and float(ball_state["z"]) >= 3.1 and carry >= dist_yds
 	if good:
 		user_score += 3
+		GameStore.track(mode_kind,"fg",1)
 		AudioFX.play_sfx("cheer")
 		banner_triggered.emit("IT'S GOOD!", false)
 		play_film.append({"name": "Field Goal", "yards": dist_yds, "countered": false, "summary": "%d yd FG is GOOD!" % dist_yds})
@@ -631,7 +786,8 @@ func _advance_kick(delta: float) -> void:
 		elif drill_attempt >= drill_max:
 			phase = "gameEnded"; game_ended.emit(false)
 		else:
-			drill_attempt += 1; phase = "playbook"; phase_changed.emit(phase)
+			drill_attempt += 1
+			_open_playbook()
 	else:
 		_simulate_cpu_or_end_drive()
 
@@ -659,8 +815,7 @@ func next_play() -> void:
 				play_over_msg = message+"   /   Your ball"
 				phase_changed.emit(phase)
 			return
-	phase = "playbook"
-	phase_changed.emit(phase)
+	_open_playbook()
 
 func _physics_process(delta: float) -> void:
 	if phase=="playbook":
@@ -727,21 +882,25 @@ func _physics_process(delta: float) -> void:
 		if clock_sec > 0: clock_sec -= 1
 
 	# Choreographed Handoff Phase (0.56s QB turn + HB burst + ball mesh)
+	if phase == "liveHandoff" and _toss!=0:
+		_step_toss(delta)
+		return
 	if phase == "liveHandoff":
 		_handoff_t += delta
 		var flip_h := -1.0 if play_flipped else 1.0
 		var mesh_x := -0.4 * flip_h
-		var blend := 1.0 - exp(-9.0 * delta)
+		# Cover the ground at a run rather than snapping to the exchange.
+		var ride := smoothstep(0.0,.38,_handoff_t)
 		var mesh_y := float(ball_yardline) - 3.6
 		for i in range(players_state.size()):
 			var p = players_state[i]
 			if p["role"] == "QB":
-				p["x"] = lerpf(p["x"], mesh_x + 0.72 * flip_h, blend)
-				p["y"] = lerpf(p["y"], mesh_y - 0.3, blend)
+				p["x"] = lerpf(p.startX, mesh_x + 0.72 * flip_h, ride)
+				p["y"] = lerpf(p.startY, mesh_y - 0.3, ride)
 				p["hasBall"] = (_handoff_t < 0.34)
 			elif p["role"] == "HB":
-				p["x"] = lerpf(p["x"], mesh_x, blend)
-				p["y"] = lerpf(p["y"], mesh_y, blend)
+				p["x"] = lerpf(p.startX, mesh_x, ride)
+				p["y"] = lerpf(p.startY, mesh_y, ride)
 				p["hasBall"] = (_handoff_t >= 0.34)
 			elif _lead_blocker(p["role"]):
 				_lead_block(p,delta)
@@ -817,7 +976,7 @@ func _physics_process(delta: float) -> void:
 					if phase == "liveRunner" and not _steered:
 						# Keep a new runner moving upfield until a thumb reaches the stick.
 						_steered = stick_vec.length()>.15
-						if not _steered: desired = Vector2(0,spd)
+						if not _steered: desired = _toss_heading(p)*spd
 					if _move_time > 0:
 						desired += _move_dir * sin(PI * _move_time / _move_duration)
 					var velocity := Ratings.steer(p,desired,delta)
@@ -932,7 +1091,7 @@ func _physics_process(delta: float) -> void:
 		if float(bc["y"]) >= 100.0:
 			_start_touchdown("TOUCHDOWN!")
 			return
-		if absf(bc["x"]) >= 26.45:
+		if absf(bc["x"]) >= (DRILL_LANE if one_on_one() else 26.45):
 			AudioFX.play_sfx("whistle")
 			_end_play(roundi(bc["y"])-ball_yardline,false,false,"Out of bounds")
 			return
@@ -1090,7 +1249,13 @@ func _space(point: Vector2) -> float:
 	var d := _nearest(point)
 	return point.distance_to(Vector2(d.x,d.y))
 
+# With a pitch, get around the end before turning upfield.
+func _toss_heading(p: Dictionary) -> Vector2:
+	if _toss==0 or p.x*_toss>8.0 or p.y>ball_yardline+1.5: return Vector2(0,1)
+	return Vector2(_toss*(9.2-p.x*_toss),ball_yardline+1.5-p.y).normalized()
+
 func _lane(p: Dictionary) -> Vector2:
+	if _toss_heading(p).x!=0: return _toss_heading(p)
 	if p.get("next_lane",0) <= _elapsed_play:
 		var best := -INF
 		p.next_lane = _elapsed_play+.36-.21*Ratings.skill(p,"BCV")
@@ -1134,6 +1299,7 @@ func _set_coverage() -> void:
 		_shell = ["man","two","three","man","blitz"].pick_random()
 		if _recent.slice(-4).count(key)>=2:
 			_shell = "blitz" if phase=="liveHandoff" else ("four" if selected_play.category=="Long Pass" else "two")
+		if event_def.get("blitz",false): _shell = "blitz"
 		_recent.append(key)
 		if _recent.size()>6: _recent.pop_front()
 	for p in players_state:
@@ -1151,7 +1317,7 @@ func _coverage(p: Dictionary, target: Vector2) -> Vector2:
 	var diagnosis := .65-.45*Ratings.skill(p,"PLR")
 	if _run_play():
 		# Read the handoff before firing downhill, or linebackers beat every run to the hole.
-		diagnosis += .25
+		diagnosis += .25 if _toss==0 else (.35 if is_defense_turn else .5) # The whole line steps one way and hides the pitch.
 		if _elapsed_play<diagnosis: return pos
 	if phase in ["liveHandoff","liveRunner","touchdown"] and (_elapsed_play>=diagnosis or selected_play.id=="kick_return"):
 		var runner := _find_ball_carrier()
@@ -1191,6 +1357,13 @@ func _run_play() -> bool:
 func _lead_assignments() -> Dictionary:
 	var jobs := {"LB1":"FB","LB3":"TE","CB1":"WR1","CB2":"WR2","LB2":"OL3"}
 	if play_flipped: jobs.merge({"LB1":"TE","LB3":"FB"},true)
+	if _toss!=0:
+		# The tight end seals the edge and the fullback leads around it for the near safety.
+		jobs.erase("LB1")
+		jobs.erase("LB3")
+		jobs["LB3" if _toss>0 else "LB1"] = "TE"
+		if is_defense_turn: jobs["LB1" if _toss>0 else "LB3"] = "FB"
+		else: jobs["S2" if _toss>0 else "S1"] = "FB"
 	if is_defense_turn: jobs.erase("LB2")
 	return jobs
 
@@ -1205,6 +1378,8 @@ func _lead_block(p: Dictionary, delta: float) -> void:
 		# Get between the linebacker and the ball rather than trailing him.
 		var spot := Vector2(man.x+man.vx*.2,man.y+man.vy*.2)
 		spot += (Vector2(runner.x,runner.y)-spot).limit_length(1.2)
+		# Out around the end first; cutting straight at the safety runs into the pile.
+		if _toss!=0 and p.role=="FB" and not is_defense_turn and p.x*_toss<7: spot = Vector2(8.6*_toss,ball_yardline+2.0)
 		var gap := spot-Vector2(p.x,p.y)
 		v = Ratings.steer(p,(gap*5).limit_length(Ratings.speed(p)),delta)
 	p.vx = v.x
@@ -1213,7 +1388,7 @@ func _lead_block(p: Dictionary, delta: float) -> void:
 	p.y = minf(108.0,p.y+v.y*delta)
 
 func _engaged(p: Dictionary, delta: float) -> bool:
-	if selected_play.id=="kick_return" or p.get("shed",false) or phase=="ballInAir" or _elapsed_play>4.0 and not p.get("blocking",false): return false
+	if selected_play.id=="kick_return" or one_on_one() or p.get("shed",false) or phase=="ballInAir" or _elapsed_play>4.0 and not p.get("blocking",false): return false
 	var assignment := {"DL1":"OL1","DL2":"OL2","DL3":"OL4","DL4":"OL5","LB2":"OL3"}
 	if _run_play(): assignment.merge(_lead_assignments())
 	if not assignment.has(p.role): return false
@@ -1232,6 +1407,8 @@ func _engaged(p: Dictionary, delta: float) -> bool:
 	var offense := .6*Ratings.skill(ol,"RBK" if run else "PBK")+.4*Ratings.skill(ol,"IBL" if run else "STR")
 	var rush := .5*maxf(Ratings.skill(p,"PMV"),Ratings.skill(p,"FMV"))+.3*Ratings.skill(p,"BKS")+.2*Ratings.skill(p,"STR")
 	var shed_chance := clampf(.03+(rush-offense)*.2,.02,.12) if run else clampf(.10+(rush-offense)*.35,.03,.45)
+	# On a pitch the blockers only have to wall their men off from the outside.
+	if _toss!=0 and run and ball_state.y<ball_yardline+3: shed_chance *= .45
 	p.duel = float(p.get("duel",0))+delta
 	if p.duel>=.25:
 		p.duel -= .25
@@ -1292,13 +1469,14 @@ func _resolve_pass_arrival() -> void:
 			wr.vx *= carry
 			wr.vy *= carry
 			wr.secure = .30 if outcome=="traffic" else 0.0
-			if not is_defense_turn: drill_completions += 1
+			var short: bool = wr.y-ball_yardline<event_def.get("minAir",-99)
+			if not is_defense_turn and not short: drill_completions += 1
 			_play_anim(tid, "Catch")
 			if wr.y >= 100:
 				_start_touchdown("TOUCHDOWN PASS!")
 			else:
 				AudioFX.play_sfx("cheer")
-				banner_triggered.emit("CATCH!",false)
+				banner_triggered.emit("TOO SHORT TO COUNT!" if short else "CATCH!",short)
 				_start_runner()
 		else:
 			var intercepted := outcome=="pick"
@@ -1340,8 +1518,14 @@ func _step_touchdown(delta: float) -> void:
 func _end_play(yards: int, td: bool, turnover: bool, reason: String) -> void:
 	var pname: String = selected_play.get("name", "Play")
 	if not is_defense_turn and selected_play.get("id") != "kick_return":
-		if selected_play.get("category", "") == "Run": drill_rush_yds += maxi(0, yards)
-		else: drill_pass_yds += maxi(0, yards)
+		var scrambled: bool = _find_ball_carrier().get("role","")=="QB"
+		if _run_play() or scrambled:
+			drill_rush_yds += maxi(0, yards)
+			GameStore.track(mode_kind,"rush",maxi(0,yards))
+		else:
+			drill_pass_yds += maxi(0, yards)
+			GameStore.track(mode_kind,"pass",maxi(0,yards))
+	if td and not is_defense_turn: GameStore.track(mode_kind,"td",1)
 	play_film.append({"name": pname, "yards": yards, "countered": was_countered, "summary": reason})
 
 	if td:
@@ -1355,6 +1539,9 @@ func _end_play(yards: int, td: bool, turnover: bool, reason: String) -> void:
 		down = 1
 		ytg = mini(10,100-ball_yardline)
 		_finish_or_advance("Return to the %d" % ball_yardline,false,false)
+		return
+	if one_on_one():
+		_finish_or_advance(reason,false,false)
 		return
 	if turnover:
 		_finish_or_advance(reason, false, true)
@@ -1382,7 +1569,9 @@ func _finish_or_advance(msg: String, td: bool, turnover: bool) -> void:
 				phase = "gameEnded"; game_ended.emit(true); return
 			if ct in ["oklahoma", "comeback"] and td:
 				phase = "gameEnded"; game_ended.emit(true); return
-			if turnover or drill_attempt >= drill_max:
+			# A comeback is a real drive: it lasts as long as the downs and the clock do.
+			var over := clock_sec==0 if ct=="comeback" else drill_attempt>=drill_max
+			if turnover or over:
 				phase = "gameEnded"; game_ended.emit(false); return
 			drill_attempt += 1
 		"h2h", "lvl":
@@ -1461,6 +1650,8 @@ func _sync_3d_visuals(delta: float) -> void:
 		if not p.get("down",false):
 			if p["hasBall"] and _move_kind == "SPIN" and _move_time > 0:
 				node.rotation.y = _spin_start - _spin_side * TAU * smoothstep(0.0,1.0,1.0-_move_time/_move_duration)
+			elif p["role"] == "QB" and phase=="liveHandoff" and _toss!=0:
+				node.rotation.y = lerp_angle(node.rotation.y,atan2(-_toss,-.6),1.0-exp(-13.0*delta))
 			elif p["role"] == "QB" and phase in ["liveQB", "ballInAir"]:
 				var facing := atan2(p.x-ball_state.tx,ball_state.ty-p.y) if phase=="ballInAir" and ball_state.get("away",false) else 0.0
 				node.rotation.y = lerp_angle(node.rotation.y, facing, 1.0 - exp(-18.0 * delta))
@@ -1489,6 +1680,9 @@ func _sync_3d_visuals(delta: float) -> void:
 					_play_anim(p["id"], "PreSnap_QB")
 				else:
 					_play_anim(p["id"], "PreSnap")
+			elif phase == "liveHandoff" and _toss!=0 and p.role in ["QB","HB"]:
+				var arriving := _handoff_t>TOSS_RELEASE+TOSS_FLIGHT-.14
+				_play_anim(p.id,"Handoff_Pitch" if p.role=="QB" else (("Handoff_GatherLeft" if _toss>0 else "Handoff_GatherRight") if arriving else "Run"))
 			elif phase == "liveHandoff":
 				if p["role"] == "QB": _play_anim(p["id"], "Handoff_Give")
 				elif p["role"] == "HB": _play_anim(p["id"], "Handoff_Take")
@@ -1533,7 +1727,8 @@ func _sync_3d_visuals(delta: float) -> void:
 
 	_ball_node.position = _world_pos(ball_state["x"], ball_state["y"], ball_state["z"])
 	var winding_up: bool = phase == "ballInAir" and ball_state.get("release",0.0) > 0
-	if phase in ["liveRunner", "liveQB", "tackling","touchdown"] or winding_up:
+	var in_hand: bool = one_on_one() and phase in ["huddleBreak","preSnap"]
+	if phase in ["liveRunner", "liveQB", "tackling","touchdown"] or winding_up or in_hand:
 		var holder := _find_player("QB") if winding_up else _find_ball_carrier()
 		if not holder.is_empty() and _player_nodes.has(holder["id"]):
 			var model: Node3D = _player_nodes[holder["id"]]
@@ -1542,13 +1737,20 @@ func _sync_3d_visuals(delta: float) -> void:
 			# The ball lies along the forearm that carries it.
 			var arm := grip.basis.orthonormalized()
 			_ball_node.global_basis = Basis(arm.x,-arm.z,arm.y)
-	if phase in ["huddleBreak","preSnap"] and selected_play.get("id") != "play_fg":
+	if phase in ["huddleBreak","preSnap"] and selected_play.get("id") != "play_fg" and not in_hand:
 		_ball_node.position = _world_pos(0,ball_yardline-.22,.16)
 	elif phase in ["liveHandoff","liveQB"] and _elapsed_play < .26:
 		var snap := clampf(_elapsed_play/.26,0,1)
 		_ball_node.position = _world_pos(0,ball_yardline-.22,.16).lerp(_ball_node.position,snap)
 		_ball_node.position.y += .24*sin(PI*snap)
-	if phase=="liveHandoff" and _handoff_t>.12:
+	if phase=="liveHandoff" and _toss!=0:
+		if _handoff_t<TOSS_RELEASE:
+			_ball_node.global_position = _ball_node.global_position.lerp(_grip(_player_nodes["o_qb"]).origin,smoothstep(.1,.26,_handoff_t))
+		else:
+			var flight := clampf((_handoff_t-TOSS_RELEASE)/TOSS_FLIGHT,0,1)
+			_ball_node.global_position = _toss_from.lerp(_grip(_player_nodes["o_hb"]).origin,flight)+Vector3.UP*.55*sin(PI*flight)
+			_ball_node.rotation = Vector3(_ball_node.rotation.x+delta*9.0,_toss*-PI*.5,0)
+	elif phase=="liveHandoff" and _handoff_t>.12:
 		var give := _grip(_player_nodes["o_qb"]).origin
 		var take := _grip(_player_nodes["o_hb"]).origin
 		var exchange := give.lerp(take,smoothstep(.24,.42,_handoff_t))
@@ -1715,6 +1917,16 @@ func _setup_formation(play: Dictionary) -> void:
 		["d_s2", "S2", false, 7.0, los + 12.0, false, 31],
 	]
 
+	if one_on_one():
+		specs = [["o_hb","HB",true,0.0,los,true,10],["d_lb2","LB2",false,0.0,los+7.5,false,54]]
+	elif _toss_side(play)!=0:
+		# The back sits straight behind the quarterback; the tight end and fullback line up
+		# on the side the pitch is going so they can lead it.
+		var side := _toss_side(play)
+		specs[1][3] = 0.0
+		specs[1][4] = los-6.0
+		specs[4][3] = 6.5*side
+		specs[10][3] = 2.6*side
 	players_state.clear()
 	for sp in specs:
 		# Backed up to the goal line, the secondary compresses instead of leaving the field.
@@ -1723,7 +1935,7 @@ func _setup_formation(play: Dictionary) -> void:
 		var off_side: bool = sp[2]
 		var p_dict := {
 			"id": sp[0], "role": sp[1], "isOffense": off_side,
-			"x": sp[3], "startX": sp[3], "y": sp[4], "vx": 0.0, "vy": 0.0,
+			"x": sp[3], "startX": sp[3], "startY": sp[4], "y": sp[4], "vx": 0.0, "vy": 0.0,
 			"spd": offense_ovr if (off_side != is_defense_turn) else defense_ovr,
 			"hasBall": sp[5], "isOpen": false, "routes": rpts, "wpIdx": 0, "num": sp[6],
 			"displayName": sp[1]

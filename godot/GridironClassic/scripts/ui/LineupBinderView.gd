@@ -211,7 +211,7 @@ func _open_swap_modal(slot_k: String, chosen: Dictionary = {}) -> void:
 	var slot := ThemeFactory.bench_slot(bench,select,chosen)
 	slot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	stage.add_child(slot)
-	stage.add_child(ThemeFactory.make_label("⇄",32,Color.WHITE))
+	stage.add_child(ThemeFactory.make_icon("swap",44))
 	var card := ThemeFactory.make_player_card(starter,-1,false,Vector2(206,272))
 	card.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var detail := Button.new()

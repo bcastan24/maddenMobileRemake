@@ -14,6 +14,7 @@ var _clock_lbl: Label
 var _dn_lbl: Label
 var _playclock_lbl: Label
 var _drill_lbl: Label
+var _objective: PanelContainer
 var _usr_crest: TextureRect
 var _cpu_crest: TextureRect
 
@@ -41,6 +42,7 @@ var _skill_report: PanelContainer
 var _skill_stat: Label
 var _rating_meter: ProgressBar
 var _flip_button: Button
+var _book_button: Button
 var _play_art: Button
 var _qb_bar: HBoxContainer
 var _runner_bar: Control
@@ -120,9 +122,13 @@ func _process(_delta: float) -> void:
 	if _down_marker.visible: _down_marker.queue_redraw()
 	if sim.mode_kind == "liveEvent":
 		_drill_lbl.visible = true
-		_drill_lbl.text = "ATT %d/%d · %s" % [sim.drill_attempt, sim.drill_max, sim.event_def.get("challengeType", "").to_upper()]
+		_drill_lbl.text = sim.objective_text()
+		_objective.visible = sim.phase in ["playbook","huddleBreak","preSnap","kickingWedge","playOver"]
+		_qtr_lbl.visible = not sim.one_on_one()
+		_clock_lbl.visible = not sim.one_on_one()
+		if sim.one_on_one(): _dn_lbl.text = "TRY %d OF %d" % [sim.drill_attempt,sim.drill_max]
 	else:
-		_drill_lbl.visible = false
+		_objective.visible = false
 	if is_instance_valid(_pc_dnd_lbl):
 		_pc_dnd_lbl.text = "%s & %d" % [_ord(sim.down), sim.ytg]
 
@@ -236,8 +242,18 @@ func _build_hud() -> void:
 	var spacer := Control.new(); spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL; spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top.add_child(spacer)
 
-	_drill_lbl = ThemeFactory.make_label("", 12, ThemeFactory.C_SUCCESS_TEXT, false, true)
-	top.add_child(_drill_lbl)
+	# The event's goal sits on its own strip so it is always clear what counts.
+	_objective = PanelContainer.new()
+	_objective.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_objective.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_objective.offset_top = safe["top"] + 60
+	_objective.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_objective.visible = false
+	_objective.z_index = 5
+	_objective.add_theme_stylebox_override("panel", ThemeFactory.make_flat(Color("#0b0d12ee"), ThemeFactory.C_MODE_EVENTS, 2, 3))
+	_drill_lbl = ThemeFactory.make_label("", 22, Color.WHITE, true, true)
+	_objective.add_child(_drill_lbl)
+	add_child(_objective)
 
 	_qtr_lbl = ThemeFactory.make_label("1st", 19, Color.WHITE, true, true)
 	_clock_lbl = ThemeFactory.make_label("01:30", 23, ThemeFactory.C_WARNING_TEXT, true, true)
@@ -322,6 +338,7 @@ func _build_hud() -> void:
 	_presnap_bar.add_child(book)
 	var flip := ThemeFactory.make_button("FLIP","metallic",15)
 	_flip_button = flip
+	_book_button = book
 	flip.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	flip.offset_left = -sr-147
 	flip.offset_right = -sr-8
@@ -564,7 +581,7 @@ func _build_playcall_modal() -> void:
 
 	var pers_box := PanelContainer.new()
 	pers_box.add_theme_stylebox_override("panel", ThemeFactory.make_flat(ThemeFactory.C_SURFACE, ThemeFactory.C_BORDER, 1, 2))
-	_pc_pers_lbl = ThemeFactory.make_label("★ OFFENSE PERSONNEL  |  1 RB  1 TE  3 WR", 11, ThemeFactory.C_WARNING_TEXT, true)
+	_pc_pers_lbl = ThemeFactory.make_label("OFFENSE PERSONNEL  |  1 RB  1 TE  3 WR", 11, ThemeFactory.C_WARNING_TEXT, true)
 	pers_box.add_child(_pc_pers_lbl)
 	foot.add_child(pers_box)
 	vbox.add_child(foot)
@@ -575,7 +592,7 @@ func _refresh_playcall_ui() -> void:
 	var on_def: bool = (sim != null) and sim.is_defense_turn
 	_pc_back_btn.visible = not _sub_cat.is_empty()
 	_pc_title_lbl.text = (_sub_cat.to_upper() if not _sub_cat.is_empty() else ("DEFENSE PLAYCALL" if on_def else "PLAYCALL"))
-	_pc_pers_lbl.text = "★ DEFENSE PERSONNEL  |  4 DL  3 LB  4 DB" if on_def else "★ OFFENSE PERSONNEL  |  1 RB  1 TE  3 WR"
+	_pc_pers_lbl.text = "DEFENSE PERSONNEL  |  4 DL  3 LB  4 DB" if on_def else "OFFENSE PERSONNEL  |  1 RB  1 TE  3 WR"
 	_pc_flip_chk.add_theme_stylebox_override("panel", ThemeFactory.make_flat(ThemeFactory.C_WARNING if _flip_pending else ThemeFactory.C_ON_MODAL, ThemeFactory.C_BORDER_INPUT, 1, 2))
 
 	for tb in _pc_tab_btns.keys():
@@ -588,7 +605,7 @@ func _refresh_playcall_ui() -> void:
 	for c in _pc_grid.get_children():
 		c.queue_free()
 
-	var side_plays := GameStore.plays.filter(func(p): return (p.get("category", "") == "Defense") == on_def)
+	var side_plays: Array = sim.callable_plays() if sim else []
 
 	if _play_tab == "Play Type" and _sub_cat.is_empty():
 		if on_def:
@@ -599,7 +616,7 @@ func _refresh_playcall_ui() -> void:
 		var rec_cat := "Run" if (sim and sim.ytg <= 4) else ("Long Pass" if (sim and sim.down >= 3 and sim.ytg >= 8) else "Short Pass")
 		for cat in ["Run", "Short Pass", "Long Pass", "Play Action", "Special Teams"]:
 			var cnt := side_plays.filter(func(p): return p.get("category", "") == cat).size()
-			_add_category_stencil_card(cat, "%d PLAYS" % cnt, cat == rec_cat, false)
+			if cnt > 0: _add_category_stencil_card(cat, "%d PLAYS" % cnt, cat == rec_cat, false)
 		return
 
 	if _play_tab == "Formation" and _sub_cat.is_empty():
@@ -792,8 +809,9 @@ func _on_phase_changed(p: String) -> void:
 		_sub_cat = ""
 		_refresh_playcall_ui()
 	_presnap_bar.visible = (p == "preSnap")
-	_flip_button.visible = sim.selected_play.get("id") != "play_fg"
-	_play_art.visible = p == "preSnap" and sim.selected_play.get("id") != "play_fg"
+	_flip_button.visible = sim.selected_play.get("id") != "play_fg" and not sim.one_on_one()
+	_book_button.visible = sim._fixed_play().is_empty()
+	_play_art.visible = p == "preSnap" and sim.selected_play.get("id") != "play_fg" and not sim.one_on_one()
 	_stick_base.modulate.a = .64 if p == "preSnap" else 1.0
 	if p != "liveRunner": _skill_report.hide()
 	_qb_bar.visible = (not on_def and p == "liveQB")
@@ -810,7 +828,7 @@ func _on_phase_changed(p: String) -> void:
 	_playover_panel.visible = (p == "playOver")
 	if p == "playOver":
 		_playover_title.text = sim.play_over_msg.to_upper()
-		_playover_sub.text = "%s & %d · %d YD" % [_ord(sim.down), sim.ytg, sim.ball_yardline]
+		_playover_sub.text = "Try %d of %d" % [sim.drill_attempt,sim.drill_max] if sim.one_on_one() else "%s & %d · %d YD" % [_ord(sim.down), sim.ytg, sim.ball_yardline]
 	if on_def or p not in ["liveQB", "preSnap"]:
 		for k in _rec_buttons.keys():
 			_rec_buttons[k]["btn"].visible = false
@@ -934,6 +952,10 @@ func _on_game_ended(won: bool) -> void:
 	var totals := ThemeFactory.make_label("PASS   %d YD           RUSH   %d YD" % [sim.drill_pass_yds,sim.drill_rush_yds],20,ThemeFactory.C_MUTED,true)
 	totals.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	results.add_child(totals)
+	for award in GameStore.take_awards():
+		var earned := ThemeFactory.make_label("MILESTONE COMPLETE     "+award.to_upper(),22,ThemeFactory.C_SUCCESS_TEXT,true)
+		earned.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		results.add_child(earned)
 	var cb := ThemeFactory.make_button("CONTINUE", "light", 20)
 	cb.custom_minimum_size.y = 58
 	cb.pressed.connect(func():
@@ -1103,7 +1125,7 @@ class _DownMarker extends Control:
 	var field: Node3D
 	func _draw() -> void:
 		if not field or field.phase != "preSnap" or field.is_defense_turn or field.selected_play.get("id") == "play_fg": return
-		if field._route_group.visible: return
+		if field._route_group.visible or field.one_on_one(): return
 		var cam: Camera3D = field._cam
 		var top := cam.unproject_position(field._world_pos(3.9,field.ball_yardline+1,.04))
 		var foot := cam.unproject_position(field._world_pos(3.9,field.ball_yardline-5,.04))

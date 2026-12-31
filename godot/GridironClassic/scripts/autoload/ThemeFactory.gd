@@ -47,6 +47,17 @@ const TIER_PIPS := {
 	"master": 4,
 }
 
+# Special programs: the art behind and in front of the player, its badge and its trim colour.
+const PROGRAMS := {
+	"Ultimate Freeze": [0,"freeze","#59dafa"], "Domination": [1,"domination","#e23a22"], "Ultimate Legend": [2,"legend","#d7af60"],
+	"TOTW": [3,"totw","#419afc"], "Most Feared": [4,"feared","#a45be0"], "Flashback": [5,"flashback","#c08b51"],
+	"TOTY": [6,"toty","#f0c93c"], "Mobile Master": [7,"master","#e7b544"], "League Master": [7,"master","#a855f7"],
+	"RTTP": [8,"road","#ffc21a"], "Gauntlet": [9,"gauntlet","#e0672b"], "SB 50 MVP": [10,"sb50","#e9bd3f"],
+	"Campus Hero": [11,"campus","#4fae78"], "Combine Warrior": [12,"combine","#92ed37"], "NFL Honors": [13,"honors","#dcc27a"],
+	"Team MVP": [14,"mvp",""],
+}
+const CARD_FX := preload("res://assets/shaders/card_fx.gdshader")
+
 var font_display: Font
 var font_body: Font
 var tex_cache: Dictionary = {}
@@ -206,8 +217,11 @@ func make_label(text_str: String, size: int = 14, col: Color = C_TEXT, use_displ
 func make_player_card(tpl: Dictionary, override_ovr: int = -1, show_high: bool = false, card_size: Vector2 = Vector2(106, 148), top_tag: String = "") -> Control:
 	var tier: String = tpl.get("tier", "bronze")
 	var t_col: Color = TIER_COLORS.get(tier, C_MUTED)
-	var programs := {"Ultimate Freeze":"#59dafa","Ultimate Legend":"#d7af60","TOTW":"#419afc","Flashback":"#c08b51","Mobile Master":"#e7b544","Game Changers":"#92ed37","Golden Ticket":"#ffdb53","Domination":"#c82d29"}
-	if programs.has(tpl.get("programName","")): t_col = Color(programs[tpl.programName])
+	var special: Array = PROGRAMS.get(tpl.get("programName",""),[])
+	var fx_tint := t_col
+	if not special.is_empty():
+		fx_tint = Color(GameStore.team_by_abbr.get(tpl.get("teamAbbr",""),{}).get("primaryHex","#a3152a"))
+		if special[2]!="": t_col = Color(special[2])
 
 	var root := Control.new()
 	root.custom_minimum_size = card_size
@@ -230,7 +244,10 @@ func make_player_card(tpl: Dictionary, override_ovr: int = -1, show_high: bool =
 	var club: Dictionary = GameStore.team_by_abbr.get(tpl.get("teamAbbr", ""), {})
 	crowd.modulate = Color(club.get("primaryHex", "#555555")).lerp(Color.WHITE, .58) * 1.28
 	crowd.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(crowd)
+	if special.is_empty(): root.add_child(crowd)
+	else:
+		crowd.free()
+		add_card_fx(root,special[0],fx_tint,card_size,false,str(tpl.get("id","")))
 	var ptex := get_tex("res://assets/players/%s.png" % tpl.get("id", ""))
 	if ptex:
 		var p_img := TextureRect.new()
@@ -244,6 +261,7 @@ func make_player_card(tpl: Dictionary, override_ovr: int = -1, show_high: bool =
 		p_img.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		root.add_child(p_img)
 
+	if not special.is_empty(): add_card_fx(root,special[0],fx_tint,card_size,true,str(tpl.get("id","")))
 	var foil := GradientTexture2D.new()
 	foil.width = 128
 	foil.height = 32
@@ -288,7 +306,7 @@ func make_player_card(tpl: Dictionary, override_ovr: int = -1, show_high: bool =
 	ovr_lbl.add_theme_constant_override("outline_size", 3)
 	ovr_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	if ovr_val > int(tpl.baseOvr):
-		ovr_lbl.text += "↑"
+		ovr_lbl.text += "+"
 		ovr_lbl.add_theme_color_override("font_color",Color("#4ade80"))
 	var pos_lbl := make_label(str(tpl.get("position", "QB")).to_upper(), maxi(10, int(card_size.x * 0.134)), Color.WHITE, true, true)
 	pos_lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.92))
@@ -306,6 +324,11 @@ func make_player_card(tpl: Dictionary, override_ovr: int = -1, show_high: bool =
 		crest.position = Vector2(card_size.x*.76-4,4)
 		crest.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		root.add_child(crest)
+	if not special.is_empty():
+		var emblem := make_icon("badge_"+special[1],card_size.x*.25)
+		emblem.name = "ProgramBadge"
+		emblem.position = Vector2(card_size.x*.75-4,card_size.x*.24+7)
+		root.add_child(emblem)
 	if not tpl.get("isAuctionable",true):
 		var lock := make_label("NAT",maxi(10,int(card_size.x*.09)),Color.WHITE,true,true)
 		lock.add_theme_constant_override("outline_size",3)
@@ -384,6 +407,85 @@ func make_player_card(tpl: Dictionary, override_ovr: int = -1, show_high: bool =
 		root.add_child(hi)
 
 	return root
+
+# A layer of moving program art. Everything outside a special program keeps the plain stadium.
+func add_card_fx(root: Control, theme: int, tint: Color, dims: Vector2, front: bool, seed_text: String) -> void:
+	var layer := ColorRect.new()
+	layer.name = "FxFront" if front else "FxBack"
+	layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var m := ShaderMaterial.new()
+	m.shader = CARD_FX
+	m.set_shader_parameter("theme",theme)
+	m.set_shader_parameter("front",front)
+	m.set_shader_parameter("tint",tint)
+	m.set_shader_parameter("aspect",dims.y/dims.x)
+	m.set_shader_parameter("seed",float(absi(seed_text.hash())%97))
+	layer.material = m
+	root.add_child(layer)
+
+# Darkens artwork toward the bottom so captions stay readable on it.
+func make_gradient_shade(from: Vector2, to: Vector2) -> TextureRect:
+	var ramp := GradientTexture2D.new()
+	ramp.fill_from = from
+	ramp.fill_to = to
+	ramp.gradient = Gradient.new()
+	ramp.gradient.colors = PackedColorArray([Color(0,0,0,0),Color(0,0,0,.88)])
+	var shade := TextureRect.new()
+	shade.texture = ramp
+	shade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return shade
+
+func icon_tex(icon: String) -> Texture2D:
+	return get_tex("res://assets/ui/icons/%s.svg" % icon)
+
+func make_icon(icon: String, size: float) -> TextureRect:
+	var art := TextureRect.new()
+	art.texture = icon_tex(icon)
+	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	art.custom_minimum_size = Vector2.ONE*size
+	art.size = Vector2.ONE*size
+	art.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return art
+
+# Framed resource tile from the top bar: picture, caption and amount.
+func make_resource(icon: String, caption: String) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation",7)
+	var tile := PanelContainer.new()
+	var frame := make_flat(Color("#17181c"),Color("#4b4d55"),1,0)
+	frame.set_content_margin_all(4)
+	tile.add_theme_stylebox_override("panel",frame)
+	tile.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	tile.add_child(make_icon(icon,32))
+	row.add_child(tile)
+	var text := VBoxContainer.new()
+	text.alignment = BoxContainer.ALIGNMENT_CENTER
+	text.add_theme_constant_override("separation",-3)
+	text.add_child(make_label(caption,15,Color("#e2e0e3"),true))
+	var amount := make_label("0",19,Color.WHITE,true)
+	amount.name = "Amount"
+	text.add_child(amount)
+	row.add_child(text)
+	return row
+
+func make_price_button(amount: int, icon: String, tone: Color) -> Button:
+	var b := make_button(with_commas(amount),"metallic",20,tone)
+	b.icon = icon_tex(icon)
+	b.add_theme_constant_override("icon_max_width",28)
+	b.add_theme_constant_override("h_separation",8)
+	return b
+
+func with_commas(value: int) -> String:
+	var digits := str(absi(value))
+	var out := ""
+	for i in digits.length():
+		if i and (digits.length()-i)%3==0: out += ","
+		out += digits[i]
+	return ("-" if value<0 else "")+out
 
 func add_stadium(parent: Control) -> void:
 	var bg := TextureRect.new()
@@ -464,17 +566,34 @@ func make_collectible_card(tpl: Dictionary, dims: Vector2) -> Control:
 	var root := PanelContainer.new()
 	root.custom_minimum_size = dims
 	root.add_theme_stylebox_override("panel",make_flat(Color("#100f14"),tint.darkened(.3),2,0))
+	var special: Array = PROGRAMS.get({"col_freeze":"Ultimate Freeze","col_domination":"Domination","col_h2h_master":"Mobile Master","col_season_master":"League Master"}.get(tpl.get("id",""),""),[])
+	if not special.is_empty():
+		tint = Color(special[2]).lightened(.25)
+		for front in [false,true]:
+			var holder := Control.new()
+			holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			root.add_child(holder)
+			add_card_fx(holder,special[0],tint,dims,front,str(tpl.id))
+		var shade := make_gradient_shade(Vector2(0,.45),Vector2(0,.75))
+		root.add_child(shade)
 	var col := VBoxContainer.new()
 	var badge := _CollectibleArt.new()
 	badge.tint = tint
 	badge.cup = tpl.get("category") == "trophy"
 	badge.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	col.add_child(badge)
-	var tag := make_label("COLLECTIBLE",int(dims.x*.105),Color.WHITE,true)
+	if special.is_empty() and tpl.get("category")!="quicksell": col.add_child(badge)
+	else:
+		badge.free()
+		var emblem := make_icon("coin" if special.is_empty() else "badge_"+special[1],dims.x*.6)
+		emblem.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		col.add_child(emblem)
+	var tag := make_label("COLLECTIBLE",int(dims.x*.105),Color.WHITE,true,true)
 	tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_theme_constant_override("separation",0)
 	col.add_child(tag)
-	var name_label := make_label(str(tpl.get("title","Item")).to_upper(),int(dims.x*.123),tint,true)
+	var name_label := make_label(str(tpl.get("title","Item")).to_upper(),int(dims.x*.123),tint,true,true)
 	name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(name_label)
 	root.add_child(col)
 	return root

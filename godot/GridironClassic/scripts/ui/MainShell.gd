@@ -31,6 +31,7 @@ var _hud_stripe: ColorRect
 var _hud_stam_lbl: Label
 var _hud_stam_bar: ProgressBar
 var _hud_coins: Label
+var _resources: HBoxContainer
 var _hud_cash: Label
 var _hud_ovr: Label
 var _hud_crest: TextureRect
@@ -50,7 +51,7 @@ func _ready() -> void:
 	GameStore.state_changed.connect(_refresh_shell)
 	GameStore.market_refreshed.connect(func():
 		if not is_instance_valid(_hud_coins): return
-		_hud_coins.text = "%d C" % GameStore.profile.coins
+		_hud_coins.text = ThemeFactory.with_commas(GameStore.profile.coins)
 		if _active_route=="AUCTIONS" and _shell_root.visible and not _store_view.busy(): _store_view.show_auctions())
 	GameStore.toast_emitted.connect(_show_toast)
 	GameStore.pack_reveal_ready.connect(_show_pack_reveal)
@@ -420,7 +421,7 @@ func _process(_delta: float) -> void:
 	if is_instance_valid(_hud_stam_lbl):
 		var cur := int(GameStore.profile.get("stamina", 20))
 		var mx := int(GameStore.profile.get("staminaMax", 20))
-		_hud_stam_lbl.text = "STAM %d/%d (%s)" % [cur, mx, GameStore.stamina_timer_text()]
+		_hud_stam_lbl.text = "STAMINA   %d/%d   %s" % [cur, mx, GameStore.stamina_timer_text()]
 		_hud_stam_bar.max_value = mx
 		_hud_stam_bar.value = cur
 
@@ -447,8 +448,7 @@ func _build_shell() -> void:
 	hud_panel.add_theme_stylebox_override("panel", sb_hud)
 	var hud_h := HBoxContainer.new()
 	hud_h.add_theme_constant_override("separation", 12)
-	var menu_b := ThemeFactory.make_button("☰", "metallic", 16)
-	menu_b.custom_minimum_size = Vector2(46, 46)
+	var menu_b := _icon_button("menu")
 	menu_b.pressed.connect(func(): _toggle_drawer(not _drawer_open))
 	hud_h.add_child(menu_b)
 
@@ -457,14 +457,22 @@ func _build_shell() -> void:
 	var sp := Control.new(); sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL; hud_h.add_child(sp)
 
 	var stam_v := VBoxContainer.new(); stam_v.custom_minimum_size = Vector2(142, 0); stam_v.alignment = BoxContainer.ALIGNMENT_CENTER
-	_hud_stam_lbl = ThemeFactory.make_label("STAM 20/20", 11, ThemeFactory.C_WARNING_TEXT)
+	_hud_stam_lbl = ThemeFactory.make_label("STAMINA", 15, Color("#e2e0e3"), true)
 	_hud_stam_bar = ProgressBar.new(); _hud_stam_bar.custom_minimum_size = Vector2(0, 6); _hud_stam_bar.show_percentage = false
+	_hud_stam_bar.add_theme_stylebox_override("fill",ThemeFactory.make_flat(Color("#f5c518")))
+	_hud_stam_bar.add_theme_stylebox_override("background",ThemeFactory.make_flat(Color("#3a3b40")))
 	stam_v.add_child(_hud_stam_lbl); stam_v.add_child(_hud_stam_bar)
-	hud_h.add_child(stam_v)
-
-	_hud_coins = ThemeFactory.make_label("25,000 C", 13, ThemeFactory.C_WARNING_TEXT)
-	_hud_cash = ThemeFactory.make_label("350 $", 13, ThemeFactory.C_SUCCESS_TEXT)
-	hud_h.add_child(_hud_coins); hud_h.add_child(_hud_cash)
+	_resources = HBoxContainer.new()
+	_resources.add_theme_constant_override("separation",16)
+	var stamina := ThemeFactory.make_resource("flame","")
+	stamina.get_child(1).free()
+	stamina.add_child(stam_v)
+	var coins := ThemeFactory.make_resource("coin","COINS")
+	var cash := ThemeFactory.make_resource("cash","CASH")
+	_hud_coins = coins.find_child("Amount",true,false)
+	_hud_cash = cash.find_child("Amount",true,false)
+	for item in [stamina,coins,cash]: _resources.add_child(item)
+	hud_h.add_child(_resources)
 
 	_hud_crest = TextureRect.new(); _hud_crest.custom_minimum_size = Vector2(46, 46); _hud_crest.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; _hud_crest.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_hud_ovr = ThemeFactory.make_label("61 OVR", 18, ThemeFactory.C_ACCENT_TEXT)
@@ -486,9 +494,8 @@ func _build_shell() -> void:
 			var totals := GameStore.computed_ovr
 			_show_toast("TEAM RATINGS","OFFENSE  %d     DEFENSE  %d     SPECIAL  %d" % [totals.off,totals.def,totals.st],false))
 
-	for util in [["✉", "INBOX & NEWS"], ["🏆", "TROPHY ROOM"], ["⚙", "SETTINGS"]]:
-		var ub := ThemeFactory.make_button(util[0], "metallic", 14)
-		ub.custom_minimum_size = Vector2(44, 44)
+	for util in [["mail", "INBOX & NEWS"], ["trophy", "TROPHY ROOM"], ["gear", "SETTINGS"]]:
+		var ub := _icon_button(util[0])
 		ub.pressed.connect(func(): _navigate(util[1]))
 		hud_h.add_child(ub)
 	hud_panel.add_child(hud_h)
@@ -514,6 +521,10 @@ func _build_shell() -> void:
 	var st_script = load("res://scripts/ui/StoreSetsAuctionView.gd")
 	_store_view = Control.new(); _store_view.set_script(st_script); _store_view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_store_view.route_requested.connect(_navigate)
+	_store_view.event_requested.connect(func(id: String):
+		_modes_view._selected_event_id = id
+		_modes_view._show_events_carousel = true
+		_navigate("LIVE EVENTS"))
 	_content_slot.add_child(_store_view)
 
 	var md_script = load("res://scripts/ui/ModesHubViews.gd")
@@ -560,14 +571,23 @@ func _build_shell() -> void:
 	_toast_panel.add_child(_toast_lbl)
 	add_child(_toast_panel)
 
+# Drawn from artwork: the phone's fonts have no glyphs for these symbols.
+func _icon_button(icon: String) -> Button:
+	var b := ThemeFactory.make_button("", "metallic", 14)
+	b.icon = ThemeFactory.icon_tex(icon)
+	b.expand_icon = true
+	b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	b.custom_minimum_size = Vector2(48, 46)
+	return b
+
 func _refresh_shell() -> void:
 	if is_instance_valid(_active_gameplay) and not _active_gameplay.is_queued_for_deletion(): return
 	var in_app: bool = GameStore.is_authenticated and GameStore.profile.get("onboardingStep", "") == "complete"
 	_onboarding_node.visible = not in_app
 	_shell_root.visible = in_app
 	if in_app:
-		_hud_coins.text = "%d C" % int(GameStore.profile.get("coins", 0))
-		_hud_cash.text = "%d $" % int(GameStore.profile.get("cash", 0))
+		_hud_coins.text = ThemeFactory.with_commas(int(GameStore.profile.get("coins", 0)))
+		_hud_cash.text = ThemeFactory.with_commas(int(GameStore.profile.get("cash", 0)))
 		_hud_ovr.text = "%d OVR · LV %d" % [int(GameStore.computed_ovr.get("team", 61)), int(GameStore.profile.get("level", 1))]
 		_hud_crest.texture = ThemeFactory.get_tex("res://assets/teams/%s.png" % GameStore.profile.get("favoriteTeam", "KC"))
 		_navigate(_active_route)
@@ -578,9 +598,7 @@ func _navigate(route_name: String) -> void:
 	var lineup := route_name == "MY TEAM"
 	_hud_title.text = "MANAGE LINEUP" if lineup else route_name
 	_ratings.visible = lineup
-	_hud_stam_lbl.get_parent().visible = not lineup
-	_hud_coins.visible = not lineup
-	_hud_cash.visible = not lineup
+	_resources.visible = not lineup
 	if lineup:
 		var units := ["OFFENSE", "DEFENSE", "SPECIAL"]
 		for i in range(3):
@@ -748,6 +766,7 @@ func _launch_3d_match(ctx: Dictionary) -> void:
 		if is_instance_valid(_active_gameplay):
 			_active_gameplay.queue_free()
 			_active_gameplay = null
+			for award in GameStore.take_awards(): _show_toast("Milestone complete",award,false)
 		_shell_root.visible = (GameStore.profile.get("onboardingStep", "") == "complete")
 		_onboarding_node.visible = not _shell_root.visible
 		_refresh_shell()

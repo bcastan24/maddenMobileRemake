@@ -1,5 +1,6 @@
 extends Control
 
+signal event_requested(id: String)
 signal route_requested(route_name: String)
 
 var _store_cat: String = "Featured"
@@ -139,7 +140,7 @@ func _build_store() -> void:
 		var cc := int(p.get("costCoins", 0))
 		if cc > 0:
 			var ok_c := int(GameStore.profile["coins"]) >= cc
-			var cb := ThemeFactory.make_button("%d COINS" % cc, "metallic", 12, ThemeFactory.C_WARNING if ok_c else ThemeFactory.C_DANGER)
+			var cb := ThemeFactory.make_price_button(cc,"coin", ThemeFactory.C_WARNING if ok_c else ThemeFactory.C_DANGER)
 			cb.disabled = not ok_c
 			cb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			cb.pressed.connect(func(): _pack_preview(p,false))
@@ -147,7 +148,7 @@ func _build_store() -> void:
 		var cm := int(p.get("costCash", 0))
 		if cm > 0:
 			var ok_m := int(GameStore.profile["cash"]) >= cm
-			var mb := ThemeFactory.make_button("%d CASH" % cm, "metallic", 12, ThemeFactory.C_SUCCESS if ok_m else ThemeFactory.C_DANGER)
+			var mb := ThemeFactory.make_price_button(cm,"cash", ThemeFactory.C_SUCCESS if ok_m else ThemeFactory.C_DANGER)
 			mb.disabled = not ok_m
 			mb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			mb.pressed.connect(func(): _pack_preview(p,true))
@@ -341,10 +342,17 @@ func _open_set_detail(s_def: Dictionary) -> void:
 		var hit := Button.new()
 		hit.flat = true
 		hit.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		if item.is_empty() and not collectible: hit.text = str(s_def["reqTier"]).to_upper()
+		if item.is_empty() and not collectible:
+			hit.text = str(s_def["reqTier"]).to_upper()
+			hit.add_theme_font_override("font",ThemeFactory.font_display)
+			hit.add_theme_font_size_override("font_size",22)
+			slot.add_child(_empty_frame())
+		if item.is_empty(): slot.add_child(_earn_caption(s_def,idx,dims))
 		hit.pressed.connect(func():
-			if item.is_empty(): GameStore.slot_set_item(s_def,idx)
-			else: GameStore.unslot_set(s_def,idx)
+			if item.is_empty():
+				_open_earn_popup(s_def,idx)
+				return
+			GameStore.unslot_set(s_def,idx)
 			_open_set_detail(s_def)
 		)
 		hit.set_drag_forwarding(Callable(),
@@ -370,7 +378,7 @@ func _open_set_detail(s_def: Dictionary) -> void:
 		for i in range(mini(tot,int(GameStore.collectibles_inv.get(cid,0)))): ids.append(cid)
 	else:
 		for inst in GameStore.eligible_players(s_def): ids.append(inst.id)
-	v.add_child(ThemeFactory.make_label("NO ELIGIBLE ITEMS ON THE BENCH" if ids.is_empty() else "BENCH     TAP OR DRAG AN ITEM INTO AN AVAILABLE SLOT",18,Color.WHITE,true))
+	v.add_child(ThemeFactory.make_label("TAP AN EMPTY SLOT TO SEE HOW TO EARN ITS ITEM" if ids.is_empty() else "BENCH     TAP OR DRAG AN ITEM INTO AN AVAILABLE SLOT",18,Color.WHITE,true))
 	var tray := ScrollContainer.new()
 	tray.custom_minimum_size.y = 155
 	var cards := HBoxContainer.new()
@@ -682,7 +690,7 @@ func _open_sell_modal(chosen: Dictionary = {}) -> void:
 	post.custom_minimum_size.y = 64
 	post.pressed.connect(func():
 		if not _sell_form["bid"].is_valid_int() or not _sell_form["buy"].is_valid_int() or not GameStore.post_auction(chosen["id"],int(_sell_form["bid"]),int(_sell_form["buy"]),_sell_form["hours"]):
-			note.text = "Bid ≥ 100. Buy Now > bid.")
+			note.text = "Minimum bid 100. Buy Now > bid.")
 	form.add_child(post)
 	stage.add_child(form)
 	v.add_child(stage)
@@ -690,6 +698,125 @@ func _open_sell_modal(chosen: Dictionary = {}) -> void:
 	v.add_child(ThemeFactory.bench_row(items,choose))
 	_sell_modal.add_child(v)
 	_sell_modal.show()
+
+func _empty_frame() -> Panel:
+	var frame := Panel.new()
+	frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.add_theme_stylebox_override("panel",ThemeFactory.make_flat(Color("#0c0b0fcc"),Color("#5a5560"),1,0))
+	return frame
+
+# [headline, detail, where to go] for one slot of a set.
+func _earn_text(s_def: Dictionary, idx: int) -> Array:
+	var route := GameStore.earn_route(s_def,idx)
+	if route.is_empty():
+		var names := GameStore.players.filter(func(p): return p.tier==s_def.reqTier and (s_def.get("reqTeam","")=="" or p.teamAbbr==s_def.reqTeam)).map(func(p): return "%s %s (%s)" % [p.firstName,p.lastName,p.position])
+		return ["Find a %s %s player" % [s_def.get("reqTeam",""),str(s_def.reqTier).capitalize()],"Pull one from packs or win one at auction. These count: %s." % ", ".join(names),"AUCTIONS"]
+	if route[0]=="event":
+		var ev: Dictionary = GameStore.live_events.filter(func(e): return e.id==route[1])[0]
+		var need := " Unlocks at level %d." % ev.minLevel if GameStore.profile.level<ev.minLevel else ""
+		return ["Win the live event %s" % ev.title,"%s%s Every win earns another one." % [ev.description,need],"LIVE EVENTS"]
+	if route[0]=="set": return ["Complete the League Trophy Exchange","Trade four Gold Trophies in that set and it pays out one Elite Trophy. You can repeat it.","SET"]
+	if route[0]=="tourney": return ["Finish an LvL Tournament","Join a league, spin a League vs League tournament and play all of its drives.","LEAGUES"]
+	var goal := int(route[1])
+	if route[0]=="packs": return ["Open %d packs" % goal,"Any pack counts, including free ones from events.","STORE"]
+	var bits: PackedStringArray = route[0].split("_")
+	var where: Array = {"season":["Season mode","SEASON"],"h2h":["Head to Head drives","HEAD TO HEAD"],"event":["live events","LIVE EVENTS"],"any":["any mode","LIVE EVENTS"]}[bits[0]]
+	if bits[1]=="win":
+		var what: String = {"season":"Season game","h2h":"Head to Head match","event":"live event"}[bits[0]]
+		return ["Win %d %s%s" % [goal,what,"" if goal==1 else ("es" if bits[0]=="h2h" else "s")],"Your total carries over from game to game.",where[1]]
+	var act: String = {"td":"Score %d touchdowns","rush":"Rush for %d yards","pass":"Throw for %d yards","fg":"Make %d field goals"}[bits[1]] % goal
+	return ["%s in %s" % [act,where[0]],"Your total carries over from game to game.",where[1]]
+
+func _earn_caption(s_def: Dictionary, idx: int, dims: Vector2) -> Control:
+	var state := GameStore.milestone(s_def,idx)
+	var words := "HOW TO EARN"
+	if not state.is_empty(): words = "EARNED" if state.paid else "%d / %d %s" % [state.done,state.goal,{"td":"TDS","rush":"YDS","pass":"YDS","win":"WINS","fg":"FGS","packs":"PACKS"}[GameStore.earn_route(s_def,idx)[0].get_slice("_",GameStore.earn_route(s_def,idx)[0].count("_"))]]
+	var box := PanelContainer.new()
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sb := ThemeFactory.make_flat(Color("#0b0d12e6"),ThemeFactory.C_ACCENT_TEXT,1,2)
+	sb.set_content_margin_all(2)
+	box.add_theme_stylebox_override("panel",sb)
+	box.position = Vector2(8,6)
+	box.custom_minimum_size.x = dims.x-16
+	var lbl := ThemeFactory.make_label(words,16,Color.WHITE,true)
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(lbl)
+	return box
+
+func _open_earn_popup(s_def: Dictionary, idx: int) -> void:
+	var text := _earn_text(s_def,idx)
+	var route := GameStore.earn_route(s_def,idx)
+	var state := GameStore.milestone(s_def,idx)
+	var collectible: bool = s_def.reqKind=="collectible"
+	var shade := ColorRect.new()
+	shade.name = "EarnPopup"
+	shade.color = Color(0,0,0,.72)
+	_detail_modal.get_child(0).add_child(shade)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	shade.gui_input.connect(func(ev): if ev is InputEventMouseButton and ev.pressed: shade.queue_free())
+	var center := CenterContainer.new()
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	shade.add_child(center)
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size = Vector2(760,0)
+	var sb := ThemeFactory.make_flat(Color("#121318"),ThemeFactory.C_ACCENT_TEXT,2,3)
+	sb.set_content_margin_all(20)
+	panel.add_theme_stylebox_override("panel",sb)
+	center.add_child(panel)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation",24)
+	panel.add_child(row)
+	if collectible:
+		var art := ThemeFactory.make_collectible_card(GameStore.collectible_by_id[s_def.reqId],Vector2(172,230))
+		art.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(art)
+	var v := VBoxContainer.new()
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.add_theme_constant_override("separation",10)
+	row.add_child(v)
+	v.add_child(ThemeFactory.make_label("HOW TO EARN THIS ITEM",17,ThemeFactory.C_ACCENT_TEXT,true))
+	for entry in [[text[0].to_upper(),31,Color.WHITE,true],[text[1],17,ThemeFactory.C_MUTED,false]]:
+		var lbl := ThemeFactory.make_label(entry[0],entry[1],entry[2],entry[3])
+		lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		v.add_child(lbl)
+	if not state.is_empty():
+		var bar := ProgressBar.new()
+		bar.show_percentage = false
+		bar.custom_minimum_size.y = 14
+		bar.max_value = state.goal
+		bar.value = state.goal if state.paid else state.done
+		bar.add_theme_stylebox_override("background",ThemeFactory.make_flat(Color("#2a2d35"),Color("#4b4d55"),1,2))
+		bar.add_theme_stylebox_override("fill",ThemeFactory.make_flat(Color("#7fce41"),Color("#7fce41"),0,2))
+		v.add_child(bar)
+		v.add_child(ThemeFactory.make_label("EARNED ALREADY" if state.paid else "%d OF %d" % [state.done,state.goal],20,ThemeFactory.C_SUCCESS_TEXT if state.paid else ThemeFactory.C_WARNING_TEXT,true))
+	var actions := HBoxContainer.new()
+	actions.add_theme_constant_override("separation",10)
+	v.add_child(actions)
+	var owned: bool = GameStore.collectibles_inv.get(s_def.get("reqId",""),0)>0 if collectible else not GameStore.eligible_players(s_def).is_empty()
+	if owned and not GameStore.set_locked(s_def):
+		var add := ThemeFactory.make_button("ADD ONE I OWN","success",18)
+		add.pressed.connect(func():
+			GameStore.slot_set_item(s_def,idx)
+			_open_set_detail(s_def))
+		actions.add_child(add)
+	var go := ThemeFactory.make_button("OPEN THAT SET" if text[2]=="SET" else "GO TO "+text[2],"primary",18)
+	go.name = "GoButton"
+	go.pressed.connect(func():
+		if text[2]=="SET":
+			_open_set_detail(GameStore.sets.filter(func(s): return s.id==route[1])[0])
+			return
+		_detail_modal.hide()
+		if route.size()==2 and route[0]=="event": event_requested.emit(route[1])
+		else: route_requested.emit(text[2]))
+	actions.add_child(go)
+	var close := ThemeFactory.make_button("CLOSE","metallic",18)
+	close.pressed.connect(shade.queue_free)
+	actions.add_child(close)
+	for b in actions.get_children():
+		b.custom_minimum_size = Vector2(0,52)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
 func _set_card(collectible: bool, id: String, dims: Vector2) -> Control:
 	if collectible:

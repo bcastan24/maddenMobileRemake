@@ -31,6 +31,22 @@ var player_instances: Array = []
 var lineup_slots: Dictionary = {}
 var computed_ovr: Dictionary = {"team": 61, "off": 61, "def": 61, "st": 61, "boosts": []}
 var collectibles_inv: Dictionary = {}
+
+# How each slot of a set can be earned, in slot order.
+#   [stat, goal]: a milestone. Reaching it puts the item on the bench.
+#   ["event", id], ["set", id] or ["tourney"]: something that already pays the item out.
+# Stats are "<mode>_<what>", counted by track(). "any" adds up every mode.
+const EARN := {
+	"set_trophy_silver": [["event","ev_scrimmage"],["season_td",2],["event_rush",50],["h2h_pass",60],["packs",2]],
+	"wheel_pro": [["event","ev_daily_warmup"],["season_win",1],["h2h_td",2]],
+	"league_upgrade": [["tourney"],["season_rush",200],["h2h_win",2],["event_win",5]],
+	"set_domination_gronk": [["event","ev_domination"],["season_td",10],["h2h_rush",200],["event_win",10]],
+	"set_freeze_bo": [["event","ev_freeze"],["season_pass",400],["h2h_td",5],["any_fg",3]],
+	"set_mm_obj": [["set","league_upgrade"],["season_td",25],["h2h_rush",500],["season_pass",750]],
+	"set_gold_upgrade": [["packs",3],["season_td",4],["event_win",3],["h2h_pass",150],["season_rush",100]],
+	"set_legends_moss": [["season_win",3],["h2h_win",3],["season_pass",500],["event_win",8]],
+}
+var _fresh_awards: Array = []
 var set_progress: Dictionary = {}
 var completed_event_ids: Array = []
 signal market_refreshed
@@ -554,10 +570,66 @@ func open_pack(pack_id: String, use_cash: bool, free: bool = false) -> Array:
 		pulled.append({"kind": "collectible", "templateId": tid})
 
 	_inc_achievement("daily_pack", 1)
+	track("","packs",1)
 	AudioFX.play_sfx("pack_rip")
 	save_game()
 	state_changed.emit()
 	return pulled
+
+# --- Milestones ---
+func track(mode: String, what: String, amount: int) -> void:
+	if amount<=0: return
+	var stats: Dictionary = profile.get_or_add("stats",{})
+	mode = "event" if mode=="liveEvent" else mode
+	for key in [what if mode=="" else mode+"_"+what,"any_"+what]:
+		stats[key] = int(stats.get(key,0))+amount
+	for set_def in sets:
+		for i in EARN.get(set_def.id,[]).size(): _pay_milestone(set_def,i+1)
+
+func earn_route(set_def: Dictionary, slot: int) -> Array:
+	var routes: Array = EARN.get(set_def.id,[])
+	return routes[slot-1] if slot<=routes.size() else []
+
+# Progress for a milestone slot: {done, goal, paid}. Empty for every other kind of route.
+func milestone(set_def: Dictionary, slot: int) -> Dictionary:
+	var route := earn_route(set_def,slot)
+	if route.size()!=2 or not route[1] is int: return {}
+	var mark: Dictionary = profile.get("milestones",{}).get("%s:%d" % [set_def.id,slot],{})
+	var done := int(profile.get("stats",{}).get(route[0],0))-int(mark.get("base",0))
+	return {"done":clampi(done,0,route[1]),"goal":route[1],"paid":mark.get("paid",false)}
+
+func _pay_milestone(set_def: Dictionary, slot: int) -> void:
+	var state := milestone(set_def,slot)
+	if state.is_empty() or state.paid or state.done<state.goal: return
+	if not set_def.isRepeatable and set_progress.get(set_def.id,{}).get("done",0)>0: return
+	var marks: Dictionary = profile.get_or_add("milestones",{})
+	var mark: Dictionary = marks.get_or_add("%s:%d" % [set_def.id,slot],{})
+	mark.paid = true
+	var prize := ""
+	if set_def.reqKind=="collectible":
+		collectibles_inv[set_def.reqId] = int(collectibles_inv.get(set_def.reqId,0))+1
+		prize = collectible_by_id[set_def.reqId].title
+	else:
+		var card: Dictionary = players.filter(func(p): return p.tier==set_def.reqTier and available(p)).pick_random()
+		player_instances.append({"id":"inst_%d_%d" % [Time.get_ticks_msec(),randi()],"templateId":card.id,"status":"bench"})
+		prize = "%s %s" % [card.firstName,card.lastName]
+	_fresh_awards.append(prize+" earned")
+	save_game()
+
+# Claiming a repeatable set starts its milestones over from today's totals.
+func _reset_milestones(set_def: Dictionary) -> void:
+	if not set_def.isRepeatable: return
+	var marks: Dictionary = profile.get_or_add("milestones",{})
+	for i in EARN.get(set_def.id,[]).size():
+		var route: Array = EARN[set_def.id][i]
+		var state := milestone(set_def,i+1)
+		if state.is_empty() or not state.paid: continue
+		marks["%s:%d" % [set_def.id,i+1]] = {"base":int(profile.get("stats",{}).get(route[0],0)),"paid":false}
+
+func take_awards() -> Array:
+	var list := _fresh_awards
+	_fresh_awards = []
+	return list
 
 # --- Sets ---
 func slot_set_item(set_def: Dictionary, slot_idx: int, player_id: String = "") -> bool:
@@ -622,6 +694,7 @@ func claim_set(set_def: Dictionary) -> void:
 	prog["slots"] = {}
 	prog["done"] = int(prog["done"]) + 1
 	set_progress[sid] = prog
+	_reset_milestones(set_def)
 	_inc_achievement("master_sets_3", 1)
 	var prize: String = set_def.get("rewardCollectibleId","")
 	award_rewards(int(set_def["rewardCoins"]), 0, 150, prize, set_def.get("rewardPlayerId", ""))
@@ -771,6 +844,7 @@ func complete_live_event(ev: Dictionary, won: bool, pass_yds: int, rush_yds: int
 		var coins := int(ev["firstWinCoins"]) if first_win else int(ev["repeatCoins"])
 		award_rewards(coins, 0, int(ev["xpReward"]), ev.get("rewardCollectibleId", ""))
 		_inc_achievement("daily_event", 1)
+		track("event","win",1)
 		if first_win and not ev.get("rewardPackId", "").is_empty():
 			var items := open_pack(ev["rewardPackId"], false, true)
 			pack_reveal_ready.emit(ev["title"] + " Reward", items)
@@ -823,6 +897,7 @@ func complete_h2h_drive(match_id: String, points: int) -> void:
 			if int(h2h_matches[i]["drive"]) > 6:
 				h2h_matches[i]["status"] = "completed"
 				var won := int(h2h_matches[i]["userScore"]) >= int(h2h_matches[i]["oppScore"])
+				if won: track("h2h","win",1)
 				var delta := int(h2h_matches[i]["fanStakes"]) if won else -int(h2h_matches[i]["fanStakes"] / 2)
 				var promoted := int(profile.fans)<10000000 and int(profile.fans)+delta>=10000000
 				profile["fans"] = maxi(0, int(profile["fans"]) + delta)
@@ -867,6 +942,7 @@ func complete_season_game(g_data: Dictionary, pass_yds: int, rush_yds: int) -> v
 			games[i] = g_data
 			if int(g_data["userScore"]) >= int(g_data["cpuScore"]):
 				season_campaign["wins"] = int(season_campaign["wins"]) + 1
+				track("season","win",1)
 				award_rewards(1500, 0, 120)
 			else:
 				season_campaign["losses"] = int(season_campaign["losses"]) + 1
