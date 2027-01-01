@@ -244,9 +244,9 @@ func _build_h2h() -> void:
 	sb.pressed.connect(func(): route_requested.emit("GAMEPLAN"))
 	var rb := ThemeFactory.make_button("NEW RIVAL", "danger", 12); rb.custom_minimum_size = Vector2(96, 48)
 	rb.pressed.connect(func():
-		var picks := [["Patriots99","NE",84],["Legion12","SEA",86],["BayBoss","SF",81],["KansasKing","KC",88]]
+		var picks := [["Patriots99","NE",2],["Legion12","SEA",4],["BayBoss","SF",0],["KansasKing","KC",6]]
 		var pk = picks[randi() % picks.size()]
-		var m := GameStore.start_h2h_match(pk[0], pk[1], pk[2])
+		var m := GameStore.start_h2h_match(pk[0], pk[1], GameStore.rival_ovr(pk[2]))
 		_show_h2h_popup(_match_popup, m)
 	)
 	var fb := ThemeFactory.make_button("FRIENDS", "metallic", 12); fb.custom_minimum_size = Vector2(96, 48)
@@ -257,8 +257,8 @@ func _build_h2h() -> void:
 	hbox.add_child(rail)
 
 	# Local rivals remain available before the first drive is created.
-	for rival in [["SEA","Legion12",86,0.28,0.21],["NE","Patriots99",84,0.78,0.31],["SF","BayBoss",81,0.24,0.58],["KC","KansasKing",88,0.54,0.51]]:
-		var pin := ThemeFactory.make_button("%s   %d OVR" % [rival[1], rival[2]], "metallic", 13, ThemeFactory.C_MODE_H2H)
+	for rival in [["SEA","Legion12",4,0.28,0.21],["NE","Patriots99",2,0.78,0.31],["SF","BayBoss",0,0.24,0.58],["KC","KansasKing",6,0.54,0.51]]:
+		var pin := ThemeFactory.make_button("%s   %d OVR" % [rival[1], GameStore.rival_ovr(rival[2])], "metallic", 13, ThemeFactory.C_MODE_H2H)
 		pin.icon = ThemeFactory.get_tex("res://assets/teams/%s.png" % rival[0])
 		pin.expand_icon = true
 		pin.add_theme_constant_override("icon_max_width", 40)
@@ -275,7 +275,7 @@ func _build_h2h() -> void:
 				if existing["opponentName"] == rival[1] and existing["status"] == "active":
 					_show_h2h_popup(_match_popup, existing)
 					return
-			var match_data := GameStore.start_h2h_match(rival[1], rival[0], rival[2])
+			var match_data := GameStore.start_h2h_match(rival[1], rival[0], GameStore.rival_ovr(rival[2]))
 			_show_h2h_popup(_match_popup, match_data)
 		)
 		add_child(pin)

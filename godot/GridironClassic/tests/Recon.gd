@@ -47,7 +47,7 @@ func _ready() -> void:
 	GameStore.claim_auction(listing.id)
 	assert(profile.coins==balance+1350 and sale.status=="sold")
 	print("Verified outbid refund, bid credit, tax and single claim")
-	var exchange: Dictionary = GameStore.sets[1]
+	var exchange: Dictionary = GameStore.sets.filter(func(s): return s.id=="set_gold_upgrade")[0]
 	for card in GameStore.players:
 		if card.tier=="silver": GameStore.player_instances.append({"id":card.id,"templateId":card.id,"status":"bench"})
 	var low := GameStore.eligible_players(exchange)
@@ -63,10 +63,11 @@ func _ready() -> void:
 	GameStore.auto_add_set(GameStore.sets[0])
 	GameStore.claim_set(GameStore.sets[0])
 	assert(GameStore.collectibles_inv.trophy_silver==count+1)
+	var wheel: Dictionary = GameStore.sets.filter(func(s): return s.id=="wheel_pro")[0]
 	GameStore.collectibles_inv.trophy_silver = 3
-	GameStore.auto_add_set(GameStore.sets[6])
-	GameStore.claim_set(GameStore.sets[6])
-	assert(GameStore.set_locked(GameStore.sets[6]))
+	GameStore.auto_add_set(wheel)
+	GameStore.claim_set(wheel)
+	assert(GameStore.set_locked(wheel))
 	print("Verified bench order, escrow, trophy reward and cooldown")
 	var wr := {"x":0,"y":10,"hasBall":false,"ratings":Ratings.resolve({"baseOvr":99})}
 	var db := {"x":0,"y":9.7,"ratings":Ratings.resolve({"baseOvr":99})}

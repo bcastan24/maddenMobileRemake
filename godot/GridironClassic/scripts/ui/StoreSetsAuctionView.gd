@@ -722,7 +722,7 @@ func _earn_text(s_def: Dictionary, idx: int) -> Array:
 	if route[0]=="event":
 		var ev: Dictionary = GameStore.live_events.filter(func(e): return e.id==route[1])[0]
 		var need := " Unlocks at level %d." % ev.minLevel if GameStore.profile.level<ev.minLevel else ""
-		return ["Win the live event %s" % ev.title,"%s%s Every win earns another one." % [ev.description,need],"LIVE EVENTS"]
+		return ["Win the live event %s" % ev.title,"%s%s%s" % [ev.description,need,"" if ev.rewardCollectibleId.begins_with("col_") else " Every win earns another one."],"LIVE EVENTS"]
 	if route[0]=="set": return ["Complete the League Trophy Exchange","Trade four Gold Trophies in that set and it pays out one Elite Trophy. You can repeat it.","SET"]
 	if route[0]=="tourney": return ["Finish an LvL Tournament","Join a league, spin a League vs League tournament and play all of its drives.","LEAGUES"]
 	var goal := int(route[1])

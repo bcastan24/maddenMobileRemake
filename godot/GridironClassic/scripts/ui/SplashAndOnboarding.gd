@@ -261,7 +261,7 @@ func _build_welcome_pack() -> void:
 	callout.add_child(ThemeFactory.make_label("! TAP PACK TO REVEAL", 13, Color.BLACK))
 	r.add_child(callout)
 	r.add_child(ThemeFactory.make_label("YOUR WELCOME PACK IS READY", 24, Color.WHITE, true, true))
-	r.add_child(ThemeFactory.make_label("Includes 2 Gold Stars + 3 Silver Players for your squad!", 13, ThemeFactory.C_MUTED))
+	r.add_child(ThemeFactory.make_label("Includes 2 Silver + 3 Bronze Players for your squad!", 13, ThemeFactory.C_MUTED))
 	var ob := ThemeFactory.make_button("OPEN WELCOME PACK", "success", 17)
 	ob.pressed.connect(func(): GameStore.complete_starter_pack())
 	r.add_child(ob)

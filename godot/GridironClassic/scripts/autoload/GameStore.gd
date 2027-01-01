@@ -39,14 +39,18 @@ var collectibles_inv: Dictionary = {}
 const Ratings := preload("res://scripts/gameplay/Ratings.gd")
 const Playbook := preload("res://scripts/gameplay/Playbook.gd")
 const EARN := {
-	"set_trophy_silver": [["event","ev_scrimmage"],["season_td",2],["event_rush",50],["h2h_pass",60],["packs",2]],
-	"wheel_pro": [["event","ev_daily_warmup"],["season_win",1],["h2h_td",2]],
-	"league_upgrade": [["tourney"],["season_rush",200],["h2h_win",2],["event_win",5]],
-	"set_domination_gronk": [["event","ev_domination"],["season_td",10],["h2h_rush",200],["event_win",10]],
-	"set_freeze_bo": [["event","ev_freeze"],["season_pass",400],["h2h_td",5],["any_fg",3]],
-	"set_mm_obj": [["set","league_upgrade"],["season_td",25],["h2h_rush",500],["season_pass",750]],
-	"set_gold_upgrade": [["packs",3],["season_td",4],["event_win",3],["h2h_pass",150],["season_rush",100]],
-	"set_legends_moss": [["season_win",3],["h2h_win",3],["season_pass",500],["event_win",8]],
+	"set_trophy_silver": [["event","ev_scrimmage"],["season_td",8],["event_rush",150],["h2h_pass",250],["packs",4]],
+	"wheel_pro": [["event","ev_daily_warmup"],["season_win",4],["h2h_td",8]],
+	"league_upgrade": [["tourney"],["season_rush",1200],["h2h_win",12],["event_win",25]],
+	"set_bronze_players": [["packs",4],["season_win",3],["event_win",5],["h2h_td",5],["season_rush",300]],
+	"set_gold_upgrade": [["packs",10],["season_td",30],["event_win",15],["h2h_pass",900],["season_rush",900],["season_win",20]],
+	"set_combine_mays": [["event","ev_daily_warmup"],["season_win",3],["season_rush",400],["event_win",6]],
+	"set_campus_bush": [["tourney"],["h2h_win",10],["season_td",60]],
+	"set_flashback_cj2k": [["tourney"],["season_win",30],["season_rush",3000],["h2h_td",40],["event_win",50]],
+	"set_legends_moss": [["season_win",40],["h2h_win",30],["season_pass",9000],["event_win",60],["season_td",150]],
+	"set_freeze_bo": [["event","ev_freeze"],["season_pass",12000],["h2h_td",60],["any_fg",40],["season_win",50]],
+	"set_domination_gronk": [["event","ev_domination"],["season_td",250],["h2h_rush",3000],["event_win",90],["season_win",80]],
+	"set_mm_obj": [["set","league_upgrade"],["season_td",400],["h2h_rush",5000],["season_pass",25000],["season_win",130]],
 }
 var _fresh_awards: Array = []
 var set_progress: Dictionary = {}
@@ -110,9 +114,9 @@ func _load_catalog() -> void:
 	sets.append({"id":"wheel_pro","title":"Wheel of Packs","description":"Exchange three Silver Trophies for a Pro Pack. Refreshes every four hours.","category":"Wheel","reqKind":"collectible","reqId":"trophy_silver","reqCount":3,"rewardPackId":"pack_pro","rewardCoins":0,"isRepeatable":true,"cooldown":14400})
 	sets.append({"id":"league_upgrade","title":"League Trophy Exchange","description":"Exchange four Gold Trophies for one Elite Trophy.","category":"Leagues","reqKind":"collectible","reqId":"trophy_gold","reqCount":4,"rewardCollectibleId":"trophy_elite","rewardCoins":0,"isRepeatable":true})
 	for club in teams:
-		var eligible := players.any(func(card): return card.teamAbbr==club.abbr and card.tier=="silver")
-		if eligible:
-			sets.append({"id":"club_"+club.abbr,"title":club.name+" Team Set","description":"Trade two "+club.abbr+" Silver players for a Pro Pack.","category":"Team Sets","reqKind":"player","reqTier":"silver","reqTeam":club.abbr,"reqCount":2,"rewardPackId":"pack_pro","rewardCoins":0,"isRepeatable":false})
+		var eligible := players.filter(func(card): return card.teamAbbr==club.abbr and card.tier=="silver").size()
+		if eligible>=4:
+			sets.append({"id":"club_"+club.abbr,"title":club.name+" Team Set","description":"Trade four "+club.abbr+" Silver players for a Pro Pack.","category":"Team Sets","reqKind":"player","reqTier":"silver","reqTeam":club.abbr,"reqCount":4,"rewardPackId":"pack_pro","rewardCoins":0,"isRepeatable":false})
 	live_events = parsed.get("liveEvents", [])
 	plays = parsed.get("plays", [])
 	for call in plays:
@@ -132,15 +136,15 @@ func _init_default_state() -> void:
 		"stamina": 20,
 		"staminaMax": 20,
 		"staminaUpdatedAt": now_sec,
-		"coins": 25000,
-		"cash": 350,
+		"coins": 10000,
+		"cash": 150,
 		"fans": 0,
 		"prefs": {"useSkillBtn": true, "autoSprint": true, "cameraWide": true, "sfxVolume": 0.85, "crowdVolume": 0.55},
 	}
 
 func _seed_marketplace_and_inbox() -> void:
 	inbox = [
-		{"id": "inb_1", "title": "Welcome to Gridiron 16!", "body": "Claim your kickoff Coins and Madden Cash to rip Pro Packs or bid on the Auction House.", "coins": 5000, "cash": 100, "claimed": false, "newsOnly": false},
+		{"id": "inb_1", "title": "Welcome to Gridiron 16!", "body": "Claim your kickoff Coins and Madden Cash to rip Pro Packs or bid on the Auction House.", "coins": 2500, "cash": 50, "claimed": false, "newsOnly": false},
 		{"id": "inb_2", "title": "3D Engine & All-Era Rosters Active", "body": "32 NFL Teams, 2025-26 Stars, 2015-16 Classics, and Retro Legends are bundled offline.", "coins": 0, "cash": 0, "claimed": true, "newsOnly": true},
 	]
 	refresh_auction_market()
@@ -526,6 +530,35 @@ func open_sealed(receipt: String) -> Array:
 		return items
 	return []
 
+# One card at random: first the tier, by these odds, then a player. Within a tier every point
+# of overall makes a card rarer, so an 81 turns up far more often than an 89.
+const RARER := {"bronze":.93,"silver":.8,"gold":.74,"elite":.55}
+func draw_card(odds: Dictionary, programs: Array = []) -> Dictionary:
+	var tier := ""
+	var roll := randf()
+	for key in odds:
+		tier = key
+		roll -= float(odds[key])
+		if roll<0: break
+	var tiers := ["elite","master"] if tier=="elite" else [tier]
+	var pool := players.filter(func(c): return c.tier in tiers and not c.get("setOnly",false) and c.programName!="Starter" and available(c) and (programs.is_empty() or c.programName in programs))
+	if pool.is_empty(): return draw_card(odds)
+	var total := 0.0
+	var weights := []
+	for card in pool:
+		total += pow(RARER[tier],int(card.baseOvr)%10 if card.tier!="master" else 8+int(card.baseOvr)-98)
+		weights.append(total)
+	return pool[mini(pool.size()-1,weights.bsearch(randf()*total))]
+
+# What a card is worth on the open market. Six points of overall triple the price.
+static func card_value(tpl: Dictionary) -> int:
+	return int(snappedf(250.0*pow(1.2,int(tpl.baseOvr)-60),50))
+
+# How good the other side is. Opponents improve as the user's team does, at half the pace, so
+# a better lineup always helps but never makes the game a walkover. Later weeks are harder.
+func rival_ovr(extra: int = 0) -> int:
+	return clampi(roundi(70.0+(int(computed_ovr.team)-61)*.5)+extra,66,97)
+
 func open_pack(pack_id: String, use_cash: bool, free: bool = false) -> Array:
 	if not free:
 		var receipt := purchase_pack(pack_id,use_cash)
@@ -535,42 +568,18 @@ func open_pack(pack_id: String, use_cash: bool, free: bool = false) -> Array:
 		if pack.id==pack_id: pack_def = pack
 	if pack_def.is_empty(): return []
 	_refresh_promo()
-	var eligible := players.filter(available)
-	if eligible.is_empty(): return []
-	var era: String = pack_def.get("eraFilter", "")
-	var era_pool := eligible.filter(func(x): return era.is_empty() or x["era"] == era)
-	var elites := era_pool.filter(func(x): return x["tier"] in ["elite", "master"])
-	var golds := eligible.filter(func(x): return x["tier"] == "gold")
-	var silvers := eligible.filter(func(x): return x["tier"] == "silver")
-	var bronzes := eligible.filter(func(x): return x["tier"] == "bronze")
-
 	var pulled: Array = []
-	if pack_def.get("guaranteedElite", false) and not elites.is_empty():
-		var pick = elites[randi() % elites.size()]
-		var inst := {"id": "inst_%d_%d" % [Time.get_ticks_msec(), randi()], "templateId": pick["id"], "status": "bench"}
-		player_instances.append(inst)
-		pulled.append({"kind": "player", "inst": inst, "tpl": pick})
-
-	for _g in range(int(pack_def.get("guaranteedGoldCount", 0))):
-		var pool = elites if (randf() < 0.14 and not elites.is_empty()) else golds
-		if not pool.is_empty():
-			var pick = pool[randi() % pool.size()]
+	for group in pack_def.odds:
+		for n in int(group[0]):
+			# The first card is the headliner, and comes from the pack's own programs if it has any.
+			var pick := draw_card(group[1],pack_def.get("programs",[]) if pulled.is_empty() else [])
 			var inst := {"id": "inst_%d_%d" % [Time.get_ticks_msec(), randi()], "templateId": pick["id"], "status": "bench"}
 			player_instances.append(inst)
 			pulled.append({"kind": "player", "inst": inst, "tpl": pick})
 
-	while pulled.size() < int(pack_def.get("cardCount", 5)):
-		var r := randf()
-		var pool = elites if r < 0.05 else (golds if r < 0.25 else (silvers if r < 0.65 else bronzes))
-		if pool.is_empty(): pool = eligible
-		var pick = pool[randi() % pool.size()]
-		var inst := {"id": "inst_%d_%d" % [Time.get_ticks_msec(), randi()], "templateId": pick["id"], "status": "bench"}
-		player_instances.append(inst)
-		pulled.append({"kind": "player", "inst": inst, "tpl": pick})
-
 	for _t in range(int(pack_def.get("trophyCount", 0))):
 		var r2 := randf()
-		var tid := "trophy_elite" if r2 < 0.10 else ("trophy_gold" if r2 < 0.34 else ("trophy_silver" if r2 < 0.68 else "trophy_bronze"))
+		var tid := "trophy_elite" if r2 < 0.004 else ("trophy_gold" if r2 < 0.065 else ("trophy_silver" if r2 < 0.35 else "trophy_bronze"))
 		collectibles_inv[tid] = int(collectibles_inv.get(tid, 0)) + 1
 		pulled.append({"kind": "collectible", "templateId": tid})
 
@@ -615,7 +624,7 @@ func _pay_milestone(set_def: Dictionary, slot: int) -> void:
 		collectibles_inv[set_def.reqId] = int(collectibles_inv.get(set_def.reqId,0))+1
 		prize = collectible_by_id[set_def.reqId].title
 	else:
-		var card: Dictionary = players.filter(func(p): return p.tier==set_def.reqTier and available(p)).pick_random()
+		var card: Dictionary = draw_card({set_def.reqTier:1.0})
 		player_instances.append({"id":"inst_%d_%d" % [Time.get_ticks_msec(),randi()],"templateId":card.id,"status":"bench"})
 		prize = "%s %s" % [card.firstName,card.lastName]
 	_fresh_awards.append(prize+" earned")
@@ -723,7 +732,9 @@ func refresh_auction_market() -> void:
 			lot.status = "expired" if lot.highestBidder=="" else "sold"
 			continue
 		if not batch: continue
-		if lot.seller=="local" and lot.highestBidder=="" and randf()<.18:
+		# Nobody bids more than about what the card is worth.
+		var ask := float(lot.startPrice)/card_value(player_by_id[lot.templateId]) if lot.seller=="local" else 1.0
+		if lot.seller=="local" and lot.highestBidder=="" and randf()<clampf(.5-.35*ask,0,.3):
 			lot.highestBidder = "bot"
 			lot.currentBid = lot.startPrice
 		elif lot.highestBidder=="local" and lot.currentBid+250<lot.buyNowPrice and randf()<.23:
@@ -737,7 +748,7 @@ func refresh_auction_market() -> void:
 	var auctionables := players.filter(func(x): return x.get("isAuctionable", true))
 	while active_count < 14 and not auctionables.is_empty():
 		var tpl = auctionables[randi() % auctionables.size()]
-		var base := 450000 if tpl["tier"] == "master" else (maxi(15000, (int(tpl["baseOvr"]) - 80) * 8500) if tpl["tier"] == "elite" else (3500 if tpl["tier"] == "gold" else 800))
+		var base := card_value(tpl)
 		var bin := int(float(base) * randf_range(1.15, 1.55))
 		auction_listings.append({
 			"id": "ah_%d_%d" % [now_sec, randi()],
@@ -847,7 +858,14 @@ func complete_live_event(ev: Dictionary, won: bool, pass_yds: int, rush_yds: int
 		var first_win: bool = not (ev["id"] in completed_event_ids)
 		if first_win: completed_event_ids.append(ev["id"])
 		var coins := int(ev["firstWinCoins"]) if first_win else int(ev["repeatCoins"])
-		award_rewards(coins, 0, int(ev["xpReward"]), ev.get("rewardCollectibleId", ""))
+		# A program's own collectible comes once a day. After that the same win pays a Bronze Trophy.
+		var item: String = ev.get("rewardCollectibleId", "")
+		if item.begins_with("col_"):
+			var today := Time.get_date_string_from_system()
+			var paid: Dictionary = profile.get_or_add("collectedOn",{})
+			if paid.get(ev.id,"")==today: item = "trophy_bronze"
+			paid[ev.id] = today
+		award_rewards(coins, 0, int(ev["xpReward"]), item)
 		_inc_achievement("daily_event", 1)
 		track("event","win",1)
 		if first_win and not ev.get("rewardPackId", "").is_empty():

@@ -248,7 +248,7 @@ func make_player_card(tpl: Dictionary, override_ovr: int = -1, show_high: bool =
 	else:
 		crowd.free()
 		add_card_fx(root,special[0],fx_tint,card_size,false,str(tpl.get("id","")))
-	var ptex := get_tex("res://assets/players/%s.png" % tpl.get("id", ""))
+	var ptex := get_tex("res://assets/players/%s.png" % tpl.get("photo", tpl.get("id", "")))
 	if ptex:
 		var p_img := TextureRect.new()
 		p_img.texture = ptex

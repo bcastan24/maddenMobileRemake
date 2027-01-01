@@ -54,6 +54,7 @@ var _air_t := 0.0 # Since the ball left the passer's hand.
 var _vis_t := 0.0
 var scrambling := false # Tucked and running. Stays on until the button is pressed again.
 var _scramble_t := 0.0
+var _edge_climb := "" # The linebacker the tight end goes up to when a tackle has the end man.
 var _edge := 0.0 # Side an outside run is headed for, whether pitched or handed off.
 var _run_fit := false
 var _carrier_role := "HB"
@@ -72,6 +73,9 @@ var _warned := false # Two-minute warning given this half.
 var _warning_due := false
 var _series := 0 # Possessions finished in overtime.
 var _cpu_front := "4-3 Over"
+var _cpu_ovr := 76
+var _cpu_call := {} # The defense the opponent has called, from the same playbook the user has.
+var _shown: Array = [] # Fronts he has come out in lately.
 var _line_match := {"DL1":"OL1","DL2":"OL2","DL3":"OL4","DL4":"OL5"}
 var _free_ol := "OL3"
 var _run_hole := 0.0
@@ -204,6 +208,7 @@ func configure_match(ctx: Dictionary) -> void:
 			ball_yardline = 25
 
 	cpu_team = GameStore.team_by_abbr.get(cpu_abbr, GameStore.teams[1])
+	_cpu_ovr = GameStore.rival_ovr(int(GameStore.season_campaign.get("currentWeek",1))/4 if mode_kind=="season" else 0)
 	wide_camera = bool(GameStore.profile.get("prefs", {}).get("cameraWide", true))
 	auto_sprint = bool(GameStore.profile.get("prefs", {}).get("autoSprint", true))
 
@@ -514,6 +519,7 @@ func select_play(play: Dictionary, enter_presnap: bool = true, keep_flip: bool =
 	_skill_cd = 0.0
 	_set_scramble(false)
 	_edge = 0.0
+	_edge_climb = ""
 	if is_defense_turn:
 		_cpu_play = _call_offense()
 		_cpu_is_run = _cpu_play.category=="Run"
@@ -617,21 +623,80 @@ func _call_offense() -> Dictionary:
 func _front() -> String:
 	return selected_play.get("formation","") if is_defense_turn else _cpu_front
 
-# The opponent matches personnel: big people against backs and tight ends, extra defensive
-# backs against spread sets and long yardage. Each club has its own base front.
+# The opponent calls a real defense: a front to match the formation, then a coverage or a
+# blitz out of it. Each club leans on its own family of fronts but shows the others too.
 func _call_front(play: Dictionary) -> String:
 	var form: String = play.get("formation","")
-	if form=="Goal Line Heavy" or ball_yardline>=97: return "Goal Line"
 	var wide := 0
 	for role in ["TE","FB","HB"]:
 		if absf(Playbook.offense_spot(form,role).x)>7: wide += 1
 	var odd: bool = absi(str(cpu_team.get("abbr","")).hash())%2==0
-	var seven := ["3-4 Odd","3-4 Odd","3-4 Bear"] if odd else ["4-3 Over","4-3 Under","4-3 Stack"]
-	if ytg>=15: return ["Dime 4-1-6","Dime 3-2-6"].pick_random()
-	if ytg<=2 and wide<2: return "3-4 Bear" if odd else "4-6 Bear"
-	if wide>=2: return ["Nickel 2-4-5","Nickel 3-3-5","Dime 3-2-6"].pick_random() if odd else ["Nickel 4-2-5","Nickel 4-2-5","Dime 4-1-6"].pick_random()
-	if wide==1: seven.append_array(["Nickel 2-4-5","Nickel 3-3-5"] if odd else ["Nickel 4-2-5","Nickel 4-2-5"])
-	return seven.pick_random()
+	if randf()<.4: odd = not odd
+	var fronts := []
+	if form=="Goal Line Heavy" or ball_yardline>=97: fronts = ["Goal Line"]
+	elif ytg>=15: fronts = ["Dime 4-1-6","Dime 3-2-6","Nickel 3-3-5"]
+	elif ytg<=2 and wide<2: fronts = ["3-4 Bear","4-6 Bear","Goal Line" if ytg<=1 else "4-3 Under","3-4 Odd"]
+	elif wide>=2: fronts = ["Nickel 2-4-5","Nickel 3-3-5","Dime 3-2-6","Nickel 4-2-5"] if odd else ["Nickel 4-2-5","Dime 4-1-6","4-3 Under","Nickel 3-3-5"]
+	else:
+		fronts = ["3-4 Odd","3-4 Bear"] if odd else ["4-3 Over","4-3 Under","4-3 Stack","4-6 Bear"]
+		if wide==1: fronts.append_array(["Nickel 2-4-5","Nickel 3-3-5"] if odd else ["Nickel 4-2-5","Nickel 4-2-5"])
+	# Something he has not just shown, when there is a choice.
+	var fresh := fronts.filter(func(f): return f not in _shown.slice(-2))
+	var front: String = (fronts if fresh.is_empty() else fresh).pick_random()
+	_shown.append(front)
+	if _shown.size()>6: _shown.pop_front()
+	_cpu_call = _call_coverage(play,front)
+	return front
+
+func _call_coverage(play: Dictionary, front: String) -> Dictionary:
+	var run_stop := .4 if ytg<=2 else (.05 if ytg>=8 and down>=3 else .12)
+	var blitz := .18
+	# Calling the same play over and over gets noticed.
+	if _recent.slice(-4).count(play.get("id",""))>=2:
+		if play.category=="Run": run_stop = .6
+		else:
+			run_stop = 0.0
+			blitz = .12
+	var roll := randf()
+	var kind := "Run Stop" if roll<run_stop else ("Blitz" if roll<run_stop+blitz else ("Man" if roll<run_stop+blitz+(1-run_stop-blitz)*.42 else "Zone"))
+	var calls: Array = GameStore.plays.filter(func(p): return p.category=="Defense" and p.formation==front)
+	var fits := calls.filter(func(p): return p.callType==kind)
+	var call: Dictionary = (calls if fits.is_empty() else fits).pick_random().duplicate()
+	# Two extra men at most, and one when there is no back to pick the second one up.
+	var empty := true
+	for role in ["HB","FB"]:
+		if absf(Playbook.offense_spot(play.get("formation",""),role).x)<5: empty = false
+	call.rush = call.get("rush",[]).slice(0,(1 if empty else 2)+call.get("drop",[]).size())
+	call.disguised = randf()<.2
+	return call
+
+# Where the secondary stands tells the offense something: one safety deep, two, or none.
+# Every so often he shows two deep and moves at the snap.
+func _show_shell(at: Dictionary, los: float) -> void:
+	var shell: String = _cpu_call.get("shell","man")
+	if _cpu_front!="Goal Line":
+		var tight := 1.0 if at.TE[3]>=0 else -1.0
+		if shell in ["one","three","robber"] and not _cpu_call.get("disguised",false):
+			at.S1[3] = -1.5*tight
+			at.S1[4] = los+14.0
+			if "Bear" not in _cpu_front:
+				at.S2[3] = 8.2*tight
+				at.S2[4] = los+9.0
+		elif shell=="zero" and not _cpu_call.get("disguised",false):
+			at.S1[3] = -5.5
+			at.S1[4] = los+7.5
+			at.S2[3] = 5.5
+			at.S2[4] = los+7.5
+		elif "Bear" not in _cpu_front:
+			var wide := 9.0 if shell in ["two","tampa"] else 6.5
+			var deep := 19.0 if shell=="prevent" else (14.0 if shell in ["two","tampa"] else 11.5)
+			at.S1[3] = -wide
+			at.S1[4] = los+deep
+			at.S2[3] = wide
+			at.S2[4] = los+deep
+		# Corners back off when they have a deep zone and crowd the receiver in man.
+		for role in ["CB1","CB2"]:
+			at[role][4] = los+(7.0 if shell in ["three","four","prevent"] else (2.4 if shell=="zero" else 4.0))
 
 # Each rusher's own blocker, matched up left to right. Whoever is left over is free to climb
 # to a linebacker: the center against four down linemen, a guard when there is a nose tackle.
@@ -660,6 +725,13 @@ func _start_run(play: Dictionary) -> void:
 	_handoff_t = -.24 if scheme=="draw" else 0.0
 	phase = "liveRunner" if scheme=="keep" else "liveHandoff"
 	_steered = false
+
+# Which side of the quarterback the back takes the ball on: 1 is the right.
+func _handoff_side() -> float:
+	if _edge!=0: return _edge
+	var aim := float(_offense_play().get("aim",0.0))*(-1.0 if play_flipped else 1.0)
+	if absf(aim)<.9 and not _run_fits.is_empty(): aim = _run_hole
+	return -1.0 if aim<0 else 1.0
 
 func _edge_side(play: Dictionary) -> float:
 	if play.get("scheme","") not in ["toss","stretch"]: return 0.0
@@ -955,7 +1027,7 @@ func _fourth_down() -> String:
 	# With seconds left in a half he takes the points on any down.
 	var last_play := quarter in [2,4,5] and clock_sec<=8 and (quarter==2 or cpu_score<=user_score)
 	if down!=4 and not last_play: return "play"
-	var power := Ratings.norm(float(cpu_team.get("ovr",76)))
+	var power := Ratings.norm(float(_cpu_ovr))
 	var trailing := quarter==4 and clock_sec<60 and cpu_score<user_score
 	if ball_yardline>=100-(32+power*22) and not (trailing and user_score-cpu_score>3): return "kick"
 	if down!=4: return "play"
@@ -971,7 +1043,7 @@ func next_play() -> void:
 		if call!="play":
 			clock_sec = maxi(0,clock_sec-5)
 			if call=="punt":
-				var power := Ratings.norm(float(cpu_team.get("ovr",76)))
+				var power := Ratings.norm(float(_cpu_ovr))
 				var punted := Rules.punt(power,power,ball_yardline)
 				play_film.append({"name":"Punt","yards":punted.distance,"countered":false,"summary":"Opponent: "+punted.text})
 				_change_possession(punted.yard,"Opponent: "+punted.text)
@@ -1296,12 +1368,14 @@ func _physics_process(delta: float) -> void:
 		return
 	if phase == "liveHandoff":
 		_handoff_t += delta
-		var flip_h := -1.0 if play_flipped else 1.0
-		var mesh_x := 1.86*_edge if _edge!=0 else -0.4 * flip_h
-		var qb_x := mesh_x-.72*_edge if _edge!=0 else mesh_x+.72*flip_h
+		# The back goes by the quarterback on the side the run is going, so he is already headed
+		# for the hole when he gets the ball.
+		var side := _handoff_side()
+		var mesh_x := 1.86*_edge if _edge!=0 else (.45 if _carrier_role=="FB" else .75)*side
+		var qb_x := mesh_x-.72*side
 		# A counter starts the wrong way before the back plants and comes back.
 		var sway := -1.3*sin(PI*smoothstep(0,.36,_handoff_t)) if _offense_play().get("scheme","")=="counter" else 0.0
-		sway *= signf(_offense_play().get("aim",0.0))*flip_h
+		sway *= side
 		# Cover the ground at a run rather than snapping to the exchange.
 		var ride := smoothstep(0.0,.38,_handoff_t)
 		var mesh_y := float(ball_yardline) - 3.6
@@ -1405,6 +1479,7 @@ func _physics_process(delta: float) -> void:
 		elif _lead_blocker(p["role"]):
 			_lead_block(p,delta)
 		elif phase=="liveQB" and p.has("job") and p.isOffense: _pass_protect(p,delta)
+		elif p.isOffense and str(p.role).begins_with("OL") and _track_rusher(p,delta): pass
 		elif p["isOffense"] and str(p["role"]).begins_with("OL"):
 			var tgt_y := float(ball_yardline) - (.9 if phase == "liveQB" else -.4) + float(p.get("push",0))
 			p["vy"] = (tgt_y - p["y"]) * 2.5
@@ -1780,6 +1855,21 @@ func _sell_fake() -> void:
 	if was_countered:
 		for p in players_state: p.bite = 0.0
 
+# An outside run at a linebacker standing on the end of the line: the tackle takes him and
+# everybody inside blocks the next man over, which frees the tight end to climb.
+func _fit_edge() -> void:
+	_run_fits = {}
+	_edge_climb = ""
+	var outside: Dictionary = _find_player("LB3" if _edge>0 else "LB1")
+	if outside.is_empty() or outside.y>ball_yardline+2.6 or outside.x*_edge<2 or outside.x*_edge>7: return
+	var up_front := players_state.filter(func(p): return not p.isOffense and (str(p.role).begins_with("DL") or p.id==outside.id))
+	up_front.sort_custom(func(a,b): return a.x*_edge>b.x*_edge)
+	if up_front.size()!=5: return
+	_line_match = {}
+	_free_ol = ""
+	for i in 5: _line_match[up_front[i].role] = "OL%d" % ([5,4,3,2,1][i] if _edge>0 else i+1)
+	_edge_climb = "LB2"
+
 # Inside runs. The line and the tight end take the men across from them left to right without
 # crossing: a covered lineman has the man on him, an uncovered one climbs to a linebacker. The
 # fullback leads on whichever linebacker leaves everybody else the shortest trips.
@@ -1807,12 +1897,21 @@ func _fit_run() -> void:
 	_line_match = {}
 	_free_ol = ""
 	_run_fits[box[his].role] = "FB"
+	box.remove_at(his)
+	# With a lineman head up inside him, the tight end goes to the linebacker and the tackle takes the lineman.
+	for pair in [[0,1],[5,4]]:
+		if line[pair[0]].role!="TE": continue
+		var outer: Dictionary = box[pair[0]]
+		if outer.y<ball_yardline+2.6 and box[pair[1]].y>=ball_yardline+2.6 and absf(outer.x-line[pair[1]].x)<1.6:
+			box[pair[0]] = box[pair[1]]
+			box[pair[1]] = outer
 	for i in 6:
-		var man: Dictionary = box[i if i<his else i+1]
+		var man: Dictionary = box[i]
 		var up: bool = str(man.role).begins_with("DL") or man.y<ball_yardline+2.6
 		if up and line[i].role!="TE": _line_match[man.role] = line[i].role
 		else: _run_fits[man.role] = line[i].role
 	# The back reads the front: he hits the widest gap near where the play was drawn up to go.
+	box.sort_custom(func(a,b): return a.x<b.x)
 	var up_front := box.filter(func(p): return str(p.role).begins_with("DL") or p.y<ball_yardline+2.6)
 	var best := INF
 	var aim := _run_hole
@@ -1820,6 +1919,7 @@ func _fit_run() -> void:
 		var gap: float = up_front[i+1].x-up_front[i].x
 		var spot: float = (up_front[i+1].x+up_front[i].x)*.5
 		var cost := absf(spot-aim)-minf(gap,3.5)
+		if absf(aim)>=.9 and spot*aim<0: cost += 5.0 # Never to the other side of the ball.
 		if cost<best:
 			best = cost
 			_run_hole = spot
@@ -1860,17 +1960,14 @@ func _set_coverage() -> void:
 		call = selected_play
 		_shell = call.get("shell","man")
 	else:
-		_shell = ["man","two","three","one","blitz"].pick_random()
-		if _recent.slice(-4).count(key)>=2:
-			_shell = "blitz" if phase=="liveHandoff" else ("four" if selected_play.category=="Long Pass" else "two")
-		if event_def.get("blitz",false): _shell = "blitz"
+		call = _cpu_call
+		_shell = call.get("shell","man")
 		_recent.append(key)
 		if _recent.size()>6: _recent.pop_front()
-		if _shell=="blitz":
-			# Two extra men against a back who can block, one against an empty backfield.
-			var back := _find_player("HB")
-			var empty: bool = back.is_empty() or absf(back.startX)>5
-			call = {"rush":["LB2"] if empty and not event_def.get("blitz",false) else ["LB1","LB2"]}
+		if event_def.get("blitz",false):
+			# This event promises a blitz every down.
+			_shell = "blitz"
+			call = {"rush":["LB1","LB2"]}
 	_run_fit = call.get("callType","")=="Run Stop"
 	if _fake: _sell_fake()
 	var zones: Dictionary = Playbook.ZONES.get(_shell,{})
@@ -1886,6 +1983,7 @@ func _set_coverage() -> void:
 		_slide_protection()
 		_assign_blitzers()
 	elif _run_play() and _edge==0: _fit_run()
+	elif _run_play(): _fit_edge()
 	# Linebackers who shifted across the formation take the nearest landmark, not their usual one.
 	var backers := players_state.filter(func(p): return str(p.role).begins_with("LB") and p.zone)
 	var spots := backers.map(func(p): return p.spot)
@@ -1909,6 +2007,7 @@ func _coverage(p: Dictionary, target: Vector2) -> Vector2:
 	var diagnosis := .65-.45*Ratings.skill(p,"PLR")
 	if _run_fit: diagnosis -= .12
 	if _run_play():
+		if not is_defense_turn: diagnosis += .1
 		# Read the handoff before firing downhill, or linebackers beat every run to the hole.
 		diagnosis += {"stretch":.12,"draw":1.0,"counter":.32,"toss":(.35 if is_defense_turn else .5)}.get(_offense_play().get("scheme",""),.25) # The whole line steps one way and hides the pitch.
 		# Right behind the line he has to find the ball through the bodies in front of him.
@@ -1943,6 +2042,7 @@ func _coverage(p: Dictionary, target: Vector2) -> Vector2:
 				threat = point
 		return spot.lerp(threat,.82)
 	var sides := _inside_men()
+	if role.begins_with("DL"): return target
 	var mark := _find_player({"CB1":"WR1","CB2":"WR2","LB1":sides[0],"LB2":"HB","LB3":sides[1],"S1":"WR1","S2":"WR2"}[role])
 	var cov := Ratings.skill(p,"MCV")
 	if _elapsed_play-float(mark.get("break_at",-1)) < .32-cov*.22: return pos+Vector2(p.vx,p.vy)*.2
@@ -1965,9 +2065,14 @@ func _lead_assignments() -> Dictionary:
 		# The tight end seals the edge and the fullback leads around it for the near safety.
 		jobs.erase("LB1")
 		jobs.erase("LB3")
-		jobs["LB3" if _edge>0 else "LB1"] = "TE"
+		if _edge_climb!="": jobs.erase("LB2")
+		jobs[_edge_climb if _edge_climb!="" else ("LB3" if _edge>0 else "LB1")] = "TE"
 		if is_defense_turn: jobs["LB1" if _edge>0 else "LB3"] = "FB"
-		else: jobs["S2" if _edge>0 else "S1"] = "FB"
+		else:
+			# Lead on whichever safety is there to force the run back inside.
+			var force := [_find_player("S1"),_find_player("S2")]
+			force.sort_custom(func(a,b): return absf(a.startX-9*_edge)+a.startY*.5<absf(b.startX-9*_edge)+b.startY*.5)
+			jobs[force[0].role] = "FB"
 	if _carrier_role=="FB": jobs[jobs.find_key("FB")] = "HB"
 	if is_defense_turn: jobs.erase("LB2")
 	return jobs
@@ -1987,6 +2092,52 @@ func _stays_in(p: Dictionary) -> bool:
 	if p.role!="HB" or p.wpIdx>0 or _offense_play().get("primaryTarget","")=="HB" or p.startX!=clampf(p.startX,-5,5): return false
 	if _find_player("FB").get("routes",[]).is_empty(): return false
 	return players_state.any(func(d): return d.get("rush",false) and d.role!="LB2")
+
+# A lineman without his hands on anybody slides to stay between his man and the ball. How
+# quickly he can depends on his pass blocking, so a good rusher still beats a poor one around
+# the edge, but nobody strolls past a blocker who is standing still.
+func _track_rusher(p: Dictionary, delta: float) -> bool:
+	# A man who has just been beaten is out of the play for a moment.
+	if p.get("blocking",false) or p.get("grip",false) or p.get("beaten",0)>_elapsed_play or one_on_one(): return false
+	var passing := phase=="liveQB"
+	if not passing and not (is_defense_turn and phase in ["liveHandoff","liveRunner"]): return false
+	var ball := _find_player("QB") if passing else _find_player(_carrier_role)
+	if ball.is_empty() or not passing and ball.y>ball_yardline+1: return false
+	var home := Vector2(ball.x,ball.y)
+	var me := Vector2(p.x,p.y)
+	var man := {}
+	var near := 4.0
+	for d in players_state:
+		if d.isOffense or d.get("blocking",false) or d.y>ball_yardline+3.5 or d.y<home.y-.5: continue
+		var mine := _mine(d)
+		if not passing and not mine: continue
+		if not mine and (d.get("drop",false) or not (d.role.begins_with("DL") or d.get("rush",false) or d.get("shed",false))): continue
+		var far := me.distance_to(Vector2(d.x,d.y))
+		if _line_match.get(d.role,"")==p.role: far = minf(far-2.0,3.0)
+		elif far>1.5 and players_state.any(func(o): return o.isOffense and o.id!=p.id and str(o.role).begins_with("OL") and not o.get("blocking",false) and Vector2(o.x-d.x,o.y-d.y).length()<far-.05):
+			continue # A teammate is closer to him.
+		elif _line_match.has(d.role) and not d.get("shed",false):
+			# Somebody else's man, unless he comes right at me.
+			if far>1.7: continue
+		if far<near:
+			near = far
+			man = d
+	if man.is_empty(): return false
+	var at := Vector2(man.x+man.vx*.1,man.y+man.vy*.1)
+	var front := ball_yardline-(.8 if passing else -.5)
+	var spot := at+(home-at).limit_length(.85)
+	# Hold this depth and slide across until he is alongside; only then turn and ride him back.
+	var depth := minf(front,me.y)
+	if at.y>depth+.6: spot = at.lerp(home,clampf((at.y-depth)/(at.y-home.y),0,1))
+	spot.x = clampf(spot.x,p.startX-4.4,p.startX+4.4)
+	spot.y = clampf(spot.y,home.y+.5,maxf(home.y+.5,front))
+	var quick := 5.45+.85*Ratings.skill(p,"PBK" if passing else "RBK")+.5*Ratings.skill(p,"AGI")
+	var v := Ratings.steer(p,((spot-me)*6).limit_length(quick),delta)
+	p.vx = v.x
+	p.vy = v.y
+	p.x += v.x*delta
+	p.y += v.y*delta
+	return true
 
 func _pass_protect(p: Dictionary, delta: float) -> void:
 	if p.get("grip",false):
@@ -2098,6 +2249,7 @@ func _engaged(p: Dictionary, delta: float) -> bool:
 			p.blocking = false
 			ol.blocking = false
 			p.shed = true
+			ol.beaten = _elapsed_play+1.3
 			p.burst = _elapsed_play+.2
 			_play_anim(p.id,"Shed")
 			return false
@@ -2160,12 +2312,16 @@ func _locked_up(p: Dictionary, delta: float) -> bool:
 		var found := {}
 		if p.get("blocking",false): found = _find_player(p.get("mate",""))
 		else:
-			var near := .98
+			var near := 1.2
+			var ball := _find_ball_carrier()
+			var goal := Vector2(ball.get("x",p.x)-p.x,ball.get("y",p.y-1)-p.y).normalized()
 			for o in players_state:
 				if not o.isOffense or o.hasBall or o.get("blocking",false) or o.get("beaten",0)>_elapsed_play: continue
 				if not (o.role.begins_with("OL") or _lead_blocker(o.role) or phase=="liveQB" and _stays_in(o)): continue
 				var toward := Vector2(o.x-p.x,o.y-p.y)
-				if toward.length()<near and p.y>o.y-.2 and (input.length()<.1 or input.dot(toward)>0):
+				# In his way, or close enough to get hands on him as he goes by.
+				var in_path := toward.normalized().dot(goal)>.6 or input.length()>.1 and toward.normalized().dot(input.normalized())>.6
+				if toward.length()<near and p.y>o.y-.5 and (in_path or toward.length()<.85 and input.dot(toward)>=-.3):
 					near = toward.length()
 					found = o
 		if found.is_empty(): return false
@@ -2180,7 +2336,7 @@ func _locked_up(p: Dictionary, delta: float) -> bool:
 	var away := input.length()>.5 and input.normalized().dot(gap.normalized())<-.35
 	p.retreat = p.retreat+delta if away else 0.0
 	if gap.length()>1.8 or p.retreat>.22 or phase=="ballInAir" or phase=="liveRunner" and ball_state.y>ol.y+4:
-		_release(p,ol,.35)
+		_release(p,ol,.15)
 		return false
 	p.blocking = true
 	ol.blocking = true
@@ -2844,8 +3000,12 @@ func _line_up(specs: Array, play: Dictionary, los: float, flip: float) -> void:
 			at.TE[3] = 6.5*side
 			at.FB[3] = 2.6*side
 			at.HB[4] = los-6.0
+	# The defense sets its strength to the tight end, so a flipped play sees the mirrored front.
+	var mirrored: bool = at.TE[3]<0 and _front().begins_with("4-")
 	for role in Playbook.FRONT:
-		var spot := Playbook.front_spot(_front(),role)
+		var twin: String = {"DL1":"DL4","DL2":"DL3","DL3":"DL2","DL4":"DL1","LB1":"LB3","LB3":"LB1"}.get(role,role) if mirrored else role
+		var spot := Playbook.front_spot(_front(),twin)
+		if twin!=role or mirrored and role=="LB2": spot.x = -spot.x
 		at[role][3] = spot.x
 		at[role][4] = los+spot.y
 	# Corners go out with the receivers, and linebackers walk out over anybody in the slot.
@@ -2859,6 +3019,7 @@ func _line_up(specs: Array, play: Dictionary, los: float, flip: float) -> void:
 		elif Playbook.unit(_front(),pair[0])=="DB":
 			# Nobody in the slot for an extra defensive back: he tightens down over the edge.
 			at[pair[0]][3] = 6.4*signf(at[pair[0]][3])
+	if not is_defense_turn and not _cpu_call.is_empty() and off.get("category","") in ["Run","Short Pass","Long Pass","Play Action"]: _show_shell(at,los)
 	_match_line(at)
 
 func _setup_formation(play: Dictionary) -> void:
@@ -2931,7 +3092,7 @@ func _setup_formation(play: Dictionary) -> void:
 			if p_dict.unit!=str(sp[1]).left(2) and p_dict.unit!="DB": p_dict.num = 50+int(sp[6])%10
 			elif p_dict.unit=="DB" and str(sp[1]).begins_with("LB"): p_dict.num = 26 if sp[1]=="LB1" else 29
 		var home: bool = off_side != is_defense_turn
-		var overall := (offense_ovr if off_side else defense_ovr) if home else int(h2h_match.get("ovr",cpu_team.get("ovr",76)))
+		var overall := (offense_ovr if off_side else defense_ovr) if home else int(h2h_match.get("ovr",_cpu_ovr))
 		var tpl := {"baseOvr":overall,"position":Playbook.CARD_POSITION.get(job,{"FB":"FB","HB":"HB","QB":"QB","TE":"TE","OL1":"OT","OL2":"OG","OL3":"C","OL4":"OG","OL5":"OT"}.get(sp[1],"WR"))}
 		if home and slot_map.has(sp[1]):
 			var inst := GameStore.get_instance(GameStore.lineup_slots.get(slot_map[sp[1]], ""))

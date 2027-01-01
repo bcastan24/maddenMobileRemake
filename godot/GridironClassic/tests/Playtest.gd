@@ -341,6 +341,7 @@ func _solid_line() -> void:
 			var ol: Dictionary = game._find_player("OL1" if side<0 else "OL2")
 			ol.x = entry[0]*.5*side
 			ol.y = line-.5
+			ol.beaten = 99.0 # Too busy to slide over; only the gap itself is being tested.
 			wall.append(ol)
 		lb.x = 0.0
 		lb.y = line+2.0
@@ -559,14 +560,14 @@ func _earning() -> void:
 		if not fine or not s.id.begins_with("club_"): check(fine,"%s: every slot explains a route that really pays out" % s.id)
 	var obj: Dictionary = GameStore.sets.filter(func(s): return s.id=="set_mm_obj")[0]
 	var before := int(GameStore.collectibles_inv.get("trophy_elite",0))
-	GameStore.track("h2h","rush",499)
-	check(GameStore.collectibles_inv.get("trophy_elite",0)==before and GameStore.milestone(obj,3).done==499,"499 of 500 rushing yards pays nothing yet")
+	GameStore.track("h2h","rush",4999)
+	check(GameStore.collectibles_inv.get("trophy_elite",0)==before and GameStore.milestone(obj,3).done==4999,"4999 of 5000 rushing yards pays nothing yet")
 	GameStore.track("h2h","rush",1)
-	GameStore.track("h2h","rush",600)
-	check(GameStore.collectibles_inv.trophy_elite==before+1 and not GameStore.take_awards().is_empty(),"500 rushing yards pays one Elite Trophy, once")
+	GameStore.track("h2h","rush",5100)
+	check(GameStore.collectibles_inv.trophy_elite==before+1 and not GameStore.take_awards().is_empty(),"5000 rushing yards pays one Elite Trophy, once")
 	var gold: Dictionary = GameStore.sets.filter(func(s): return s.id=="set_legends_moss")[0]
 	var cards := GameStore.player_instances.size()
-	GameStore.track("season","win",3)
+	GameStore.track("season","win",40)
 	check(GameStore.player_instances.size()>cards and GameStore.milestone(gold,1).paid,"player sets pay a player")
 	view.queue_free()
 

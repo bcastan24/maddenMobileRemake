@@ -1,7 +1,7 @@
 extends Node
 
 # Possession, clock and scoring rules, checkdowns, play action, pre-snap movement and
-# block shedding. Add rules, passing, defense, fronts or screens to run one part at a time.
+# block shedding. Add rules, passing, defense, fronts, looks, cards or screens to run one part at a time.
 # godot --headless --path . res://tests/RulesTest.tscn -- --verify-shots
 const Playbook := preload("res://scripts/gameplay/Playbook.gd")
 const Rules := preload("res://scripts/gameplay/Rules.gd")
@@ -19,8 +19,8 @@ func _ready() -> void:
 		get_tree().quit(1)
 		return
 	seed(11)
-	var parts := {"rules":[_turnovers,_punts,_clock,_periods,_scoring],"passing":[_checkdowns,_play_action],"defense":[_walking,_shedding],"fronts":[_fronts,_trenches],"screens":[_season_weeks,_items_and_sets,_pause_menu]}
-	var wanted: Array = parts.get(OS.get_cmdline_user_args()[-1],parts.rules+parts.passing+parts.defense+parts.fronts+parts.screens)
+	var parts := {"rules":[_turnovers,_punts,_clock,_periods,_scoring],"passing":[_checkdowns,_play_action],"defense":[_walking,_shedding],"fronts":[_fronts,_trenches],"looks":[_handoffs,_defensive_calls,_edge_rush],"cards":[_cards,_economy],"screens":[_season_weeks,_items_and_sets,_pause_menu]}
+	var wanted: Array = parts.get(OS.get_cmdline_user_args()[-1],parts.rules+parts.passing+parts.defense+parts.fronts+parts.looks+parts.cards+parts.screens)
 	# A part that stops on a script error is never counted, so it cannot pass quietly.
 	var done := 0
 	for part in wanted:
@@ -51,6 +51,122 @@ func line_up(id: String, yard := 30) -> void:
 	g.down = 1
 	g.select_play(play(id))
 	steps(52)
+
+# The back takes the ball on the side the run is going, whichever way the play is flipped.
+func _handoffs() -> void:
+	var wrong := []
+	var tried := 0
+	for call in GameStore.plays.filter(func(p): return p.category=="Run" and p.get("scheme","") not in ["keep","toss","draw"] and absf(p.aim)>=.9):
+		for flip in [false,true]:
+			await fresh()
+			g.ball_yardline = 30
+			g.play_flipped = flip
+			g.select_play(call,true,true)
+			steps(52)
+			g.snap_ball()
+			var gave := 0.0
+			for i in 90:
+				if g.phase!="liveHandoff": break
+				gave = g._find_player(g._carrier_role).x-g._find_player("QB").x
+				steps(1)
+			var way := signf(call.aim)*(-1.0 if flip else 1.0)
+			tried += 1
+			if gave*way<=0 or g._find_ball_carrier().x*way<=0: wrong.append("%s%s" % [call.name," flipped" if flip else ""])
+	check(wrong.is_empty() and tried>=20,"all %d handoffs are on the side of the run %s" % [tried,wrong])
+
+# The opponent shows different fronts and coverages, and his safeties line up accordingly.
+func _defensive_calls() -> void:
+	await fresh()
+	var fronts := {}
+	var shells := {}
+	var looks := {}
+	var kinds := {}
+	for i in 60:
+		g.ball_yardline = 30
+		g.down = 1
+		g.ytg = 10
+		g.phase = "playbook"
+		g.select_play(play(["play_four_verts","play_power_o","play_hb_iso","play_pa_post"][i%4]),true,true)
+		fronts[g._cpu_front] = fronts.get(g._cpu_front,0)+1
+		shells[g._cpu_call.shell] = true
+		kinds[g._cpu_call.callType] = true
+		var deep: int = [g._find_player("S1"),g._find_player("S2")].filter(func(p): return p.y>40).size()
+		looks[deep] = looks.get(deep,0)+1
+	check(fronts.size()>=6 and fronts.values().max()<=24,"60 first downs show %d fronts, none more than 24 times %s" % [fronts.size(),fronts])
+	check(shells.size()>=6 and kinds.size()==4,"with %d coverages, and blitzes and run stops among them" % shells.size())
+	check(looks.get(1,0)>=12 and looks.get(2,0)>=12,"both one and two deep safeties %s" % looks)
+
+# A thumb taking a defensive end wide. Even ratings have to beat the tackle, not walk around him.
+func _edge_rush() -> void:
+	for entry in [[75,75],[95,65]]:
+		var early := 0
+		var blocked := 0
+		for n in 8:
+			seed(400+n)
+			await fresh(true)
+			g.ball_yardline = 35
+			g.select_play(play("def_43_cover2"))
+			g._cpu_play = play("play_four_verts")
+			g._cpu_is_run = false
+			g._setup_formation(g.selected_play)
+			steps(52)
+			g._controlled_def_id = "d_dl1"
+			for p in g.players_state:
+				for key in p.ratings: p.ratings[key] = entry[0] if g._mine(p) else (entry[1] if p.isOffense and p.role.begins_with("OL") else 78)
+			g.snap_ball()
+			var held := false
+			for i in (150 if entry[0]==entry[1] else 220):
+				if g.phase!="liveQB": break
+				g._read_at = 99.0
+				var me: Dictionary = g._my_defender()
+				var qb: Dictionary = g._find_player("QB")
+				var to := Vector2(qb.x-me.x,qb.y-me.y).normalized()
+				if me.y>g.ball_yardline-2.2: to = Vector2(-1,-.9).normalized() if me.x>-6.6 else Vector2(0,-1)
+				g.stick_vec = Vector2(to.x,-to.y)
+				steps(1)
+				held = held or g.locked_up()
+			if g.phase=="tackling": early += 1
+			if held: blocked += 1
+		if entry[0]==entry[1]: check(blocked>=7 and early<=1,"an even end going wide is picked up %d of 8 times, %d sacks inside 2.5 s" % [blocked,early])
+		else: check(early>=2 and early<=7,"a 95 end against a 65 tackle gets home inside 3.7 s %d of 8 times" % early)
+
+func _cards() -> void:
+	var cards := GameStore.players
+	var bands := {}
+	var photos := {}
+	var bad := []
+	for card in cards:
+		var band := int(card.baseOvr)/5*5
+		bands[band] = bands.get(band,0)+1
+		photos[card.photo] = true
+		if not ResourceLoader.exists("res://assets/players/%s.png" % card.photo): bad.append(card.id)
+	check(cards.size()>=500 and GameStore.player_by_id.size()==cards.size(),"%d cards of %d players" % [cards.size(),photos.size()])
+	check(bad.is_empty(),"every one has a photo %s" % [bad])
+	var even := range(60,95,5).map(func(b): return bands.get(b,0))
+	check(even.min()>even.max()*.85 and bands[95]<even.min(),"spread evenly over the overalls %s" % bands)
+	var thin := []
+	for pos in ["QB","HB","WR","TE","OT","OG","C","DE","DT","OLB","MLB","CB","S"]:
+		for band in range(60,90,10):
+			if cards.filter(func(c): return c.position==pos and int(c.baseOvr)/10*10==band).size()<4: thin.append("%s %d" % [pos,band])
+	check(thin.is_empty(),"every position has cards at every step up %s" % [thin])
+	var prizes := GameStore.sets.filter(func(s): return s.get("rewardPlayerId","")!="").map(func(s): return int(GameStore.player_by_id[s.rewardPlayerId].baseOvr))
+	check(prizes.count(99)==1 and prizes.size()>=6,"one set pays a 99, the rest are steps on the way %s" % [prizes])
+
+func _economy() -> void:
+	seed(5)
+	var got := {}
+	for i in 400:
+		for item in GameStore.open_pack("pack_pro",false,true):
+			if item.kind=="player":
+				got[item.tpl.tier] = got.get(item.tpl.tier,0)+1
+				if item.tpl.get("setOnly",false): got.prize = 1
+	check(got.get("elite",0)+got.get("master",0)<=10 and got.gold>35 and got.gold<90 and not got.has("prize"),"400 Pro Packs: %s" % got)
+	GameStore.player_instances = GameStore.player_instances.filter(func(i): return i.status=="roster")
+	var ev: Dictionary = GameStore.live_events.filter(func(e): return e.id=="ev_freeze")[0]
+	var before := int(GameStore.collectibles_inv.get("col_freeze",0))
+	for i in 3: GameStore.complete_live_event(ev,true,0,0)
+	check(int(GameStore.collectibles_inv.col_freeze)==before+1,"three wins in a day pay one Frozen Collectible")
+	check(GameStore.rival_ovr(0)<GameStore.rival_ovr(4),"rivals get harder later in the season")
 
 func _turnovers() -> void:
 	await fresh()
